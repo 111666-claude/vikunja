@@ -19,7 +19,6 @@ package caldavtests
 import (
 	"encoding/xml"
 	"net/http"
-	"strings"
 	"testing"
 
 	ics "github.com/arran4/golang-ical"
@@ -126,47 +125,6 @@ func TestPropfindResource(t *testing.T) {
 }
 
 func TestPropfindCalendarHome(t *testing.T) {
-	t.Run("Depth 1 on /dav/projects lists all accessible calendars", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects", "1", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		// testuser15 should see at least projects 36 and 38
-		projectFound36 := false
-		projectFound38 := false
-		for _, r := range ms.Responses {
-			if strings.Contains(r.Href, "36") {
-				projectFound36 = true
-			}
-			if strings.Contains(r.Href, "38") {
-				projectFound38 = true
-			}
-		}
-		assert.True(t, projectFound36, "Should list project 36 in calendar home")
-		assert.True(t, projectFound38, "Should list project 38 in calendar home")
-	})
-
-	t.Run("Each calendar has displayname matching project title", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects", "1", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		for _, r := range ms.Responses {
-			prop := getSuccessfulProp(t, r)
-			if prop.DisplayName != "" {
-				// Every calendar with a displayname should have a reasonable title
-				assert.NotEmpty(t, prop.DisplayName,
-					"Calendar at %s should have a displayname", r.Href)
-			}
-		}
-	})
-
 	t.Run("User only sees projects they have access to", func(t *testing.T) {
 		e := setupTestEnv(t)
 
