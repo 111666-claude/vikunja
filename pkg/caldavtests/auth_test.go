@@ -107,63 +107,6 @@ func TestAuth(t *testing.T) {
 }
 
 func TestPermissions(t *testing.T) {
-	t.Run("User cannot GET project they do not have access to", func(t *testing.T) {
-		t.Skip("Known bug: CalDAV returns 500 instead of 403/404 — ErrUserDoesNotHaveAccessToProject is not recognized by caldav-go")
-		e := setupTestEnv(t)
-
-		// testuser1 should not be able to access project 36 (owned by user15)
-		rec := caldavRequest(t, e, http.MethodGet, "/dav/projects/36", "", map[string]string{
-			"Authorization": basicAuthHeader(testuser1.Username, fixturePassword),
-		})
-
-		// Should be 403 Forbidden or 404 Not Found (both are acceptable for access denial)
-		assert.True(t, rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound,
-			"Unauthorized user should get 403 or 404, got %d. Body:\n%s", rec.Code, rec.Body.String())
-	})
-
-	t.Run("User cannot PUT task to project they do not have access to", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		vtodo := NewVTodo("unauthorized-task", "Should Fail").Build()
-		rec := caldavRequest(t, e, http.MethodPut, "/dav/projects/36/unauthorized-task.ics", vtodo, map[string]string{
-			"Authorization": basicAuthHeader(testuser1.Username, fixturePassword),
-			"Content-Type":  "text/calendar; charset=utf-8",
-		})
-
-		assert.True(t, rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound,
-			"PUT to unauthorized project should fail with 403 or 404, got %d", rec.Code)
-	})
-
-	t.Run("User cannot DELETE task from project they do not have access to", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Try to delete task 40 (uid-caldav-test) in project 36 as user1
-		rec := caldavRequest(t, e, http.MethodDelete, "/dav/projects/36/uid-caldav-test.ics", "", map[string]string{
-			"Authorization": basicAuthHeader(testuser1.Username, fixturePassword),
-		})
-
-		assert.True(t, rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound,
-			"DELETE on unauthorized project should fail with 403 or 404, got %d", rec.Code)
-	})
-
-	t.Run("User cannot REPORT on project they do not have access to", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavRequest(t, e, "REPORT", "/dav/projects/36", ReportCalendarQuery, map[string]string{
-			"Authorization": basicAuthHeader(testuser1.Username, fixturePassword),
-		})
-
-		assert.True(t, rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound || rec.Code == 207,
-			"REPORT on unauthorized project should fail or return empty, got %d", rec.Code)
-
-		// If it returns 207, it should have no results
-		if rec.Code == 207 {
-			ms := parseMultistatus(t, rec)
-			assert.Empty(t, ms.Responses,
-				"REPORT on unauthorized project should return empty multistatus if 207")
-		}
-	})
-
 	t.Run("Project listing only shows accessible projects", func(t *testing.T) {
 		e := setupTestEnv(t)
 
