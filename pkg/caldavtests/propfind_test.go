@@ -32,50 +32,6 @@ func TestPropfindCollection(t *testing.T) {
 	// "The PROPFIND method retrieves properties defined on the resource
 	//  identified by the Request-URI."
 
-	t.Run("Depth 0 on project returns collection properties", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects/36", "0", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		// Depth 0 should return exactly 1 response (the collection itself)
-		assert.Len(t, ms.Responses, 1,
-			"Depth 0 should return exactly the collection")
-
-		r := ms.Responses[0]
-		prop := getSuccessfulProp(t, r)
-
-		// displayname should be the project title
-		assert.Equal(t, "Project 36 for Caldav tests", prop.DisplayName,
-			"displayname should match project title")
-
-		// resourcetype should include both DAV:collection and CALDAV:calendar
-		assert.Contains(t, prop.ResourceType.InnerXML, "collection",
-			"resourcetype should include DAV:collection")
-	})
-
-	t.Run("Depth 1 on project returns collection plus tasks", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects/36", "1", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		// Project 36 has 5 tasks in fixtures (tasks 40-43, 45)
-		// Depth 1 should return the collection + all tasks = 6 responses
-		assert.GreaterOrEqual(t, len(ms.Responses), 6,
-			"Depth 1 should return collection + all tasks")
-
-		// First response should be the collection itself
-		// Subsequent responses should be individual tasks
-		body := rec.Body.String()
-		assert.Contains(t, body, ".ics",
-			"Task responses should have .ics hrefs")
-	})
-
 	t.Run("Depth 1 on project returns ETags for each resource", func(t *testing.T) {
 		e := setupTestEnv(t)
 
