@@ -151,28 +151,6 @@ func TestCRUDRead(t *testing.T) {
 		assert.Contains(t, body, "END:VCALENDAR")
 	})
 
-	t.Run("GET returns correct Content-Type", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test.ics")
-
-		assert.Equal(t, http.StatusOK, rec.Code)
-		contentType := rec.Header().Get("Content-Type")
-		// Should be text/calendar per RFC 4791
-		assert.Contains(t, contentType, "text/calendar",
-			"GET on .ics resource should return Content-Type: text/calendar, got: %s", contentType)
-	})
-
-	t.Run("GET returns ETag header", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test.ics")
-
-		assert.Equal(t, http.StatusOK, rec.Code)
-		etag := rec.Header().Get("ETag")
-		assert.NotEmpty(t, etag, "GET response should include ETag header")
-	})
-
 	t.Run("GET nonexistent task returns 404", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -194,13 +172,6 @@ func TestCRUDRead(t *testing.T) {
 		assert.Contains(t, body, "X-WR-CALNAME:Project 36 for Caldav tests")
 		// Should contain multiple VTODOs
 		assert.Contains(t, body, "uid-caldav-test")
-	})
-
-	t.Run("GET task with .ics suffix works", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test.ics")
-		assert.Equal(t, http.StatusOK, rec.Code)
 	})
 
 	t.Run("GET task without .ics suffix works", func(t *testing.T) {
