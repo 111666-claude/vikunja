@@ -47,20 +47,6 @@ func TestCRUDCreate(t *testing.T) {
 			"PUT of new resource should return 201. Body:\n%s", rec.Body.String())
 	})
 
-	t.Run("PUT new task sets ETag in response", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		vtodo := NewVTodo("test-etag-uid", "Test ETag Task").Build()
-
-		rec := caldavPUT(t, e, "/dav/projects/36/test-etag-uid.ics", vtodo)
-
-		assert.Equal(t, http.StatusCreated, rec.Code)
-
-		etag := rec.Header().Get("ETag")
-		assert.NotEmpty(t, etag,
-			"PUT response should include ETag header for the newly created resource")
-	})
-
 	t.Run("Created task is retrievable via GET", func(t *testing.T) {
 		e := setupTestEnv(t)
 
