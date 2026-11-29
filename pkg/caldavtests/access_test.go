@@ -290,6 +290,7 @@ func TestAccessForeignPrincipal(t *testing.T) {
 
 	for _, path := range []string{
 		"/dav/principals/user1/",
+		"/dav/principals/does-not-exist/",
 		"/dav/principals/user15/sub/",
 	} {
 		rec := caldavPROPFIND(t, e, path, "0", PropfindDiscoveryProps)
