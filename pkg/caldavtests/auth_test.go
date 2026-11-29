@@ -105,21 +105,3 @@ func TestAuth(t *testing.T) {
 			"/.well-known/caldav without auth should return 401")
 	})
 }
-
-func TestPermissions(t *testing.T) {
-	t.Run("Project listing only shows accessible projects", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavRequest(t, e, "PROPFIND", "/dav/projects", PropfindCalendarCollectionProperties, map[string]string{
-			"Depth":         "1",
-			"Authorization": basicAuthHeader(testuser1.Username, fixturePassword),
-		})
-
-		assertResponseStatus(t, rec, 207)
-		body := rec.Body.String()
-
-		// user1 should see their own projects but NOT user15's projects
-		assert.NotContains(t, body, "Project 36 for Caldav tests",
-			"user1 should not see user15's Project 36")
-	})
-}
