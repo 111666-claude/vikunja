@@ -317,50 +317,6 @@ func TestOPTIONS(t *testing.T) {
 	}
 }
 
-func TestDiscoveryOPTIONS(t *testing.T) {
-	// RFC 4791 §5.1 (rfc4791.txt line 602):
-	// "A CalDAV server MUST include 'calendar-access' as a field in the
-	//  DAV response header from an OPTIONS request on any resource that
-	//  supports the CalDAV extensions."
-
-	t.Run("OPTIONS on /dav/ returns DAV header with calendar-access", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavOPTIONS(t, e, "/dav/")
-
-		assert.Equal(t, http.StatusOK, rec.Code)
-
-		davHeader := rec.Header().Get("DAV")
-		assert.NotEmpty(t, davHeader, "OPTIONS response should include DAV header")
-		assert.Contains(t, davHeader, "calendar-access",
-			"DAV header should include 'calendar-access' per RFC 4791 §5.1")
-	})
-
-	t.Run("OPTIONS on /dav/projects/36 returns DAV header", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavOPTIONS(t, e, "/dav/projects/36")
-
-		assert.Equal(t, http.StatusOK, rec.Code)
-
-		davHeader := rec.Header().Get("DAV")
-		assert.NotEmpty(t, davHeader, "OPTIONS response should include DAV header")
-	})
-
-	t.Run("OPTIONS on /dav/ returns Allow header with supported methods", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavOPTIONS(t, e, "/dav/")
-
-		allowHeader := rec.Header().Get("Allow")
-		// A CalDAV server should advertise at least these methods
-		for _, method := range []string{"OPTIONS", "GET", "PUT", "DELETE", "PROPFIND", "REPORT"} {
-			assert.Contains(t, allowHeader, method,
-				"Allow header should include %s", method)
-		}
-	})
-}
-
 func TestDiscoveryFullChain(t *testing.T) {
 	// RFC 6764 §6 (rfc6764.txt line 254) describes the full bootstrapping flow:
 	// 1. Client does PROPFIND on /.well-known/caldav (or follows redirect)
