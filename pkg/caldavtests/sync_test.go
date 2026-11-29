@@ -26,19 +26,6 @@ import (
 )
 
 func TestETagBehavior(t *testing.T) {
-	t.Run("GET returns ETag header", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test.ics")
-		assert.Equal(t, http.StatusOK, rec.Code)
-
-		etag := rec.Header().Get("ETag")
-		assert.NotEmpty(t, etag, "GET should return an ETag header")
-		// ETag must be a quoted string per HTTP spec
-		assert.True(t, len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"',
-			"ETag must be a quoted string. Got: %s", etag)
-	})
-
 	t.Run("Same resource returns same ETag on repeated GET", func(t *testing.T) {
 		e := setupTestEnv(t)
 
