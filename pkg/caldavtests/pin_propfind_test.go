@@ -24,8 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests pin what the server answers today, including the parts that look wrong.
-
 const (
 	taskHref        = "/dav/projects/36/uid-caldav-test.ics"
 	user15Principal = "/dav/principals/user15/"
@@ -302,7 +300,7 @@ func TestPropfindMissingTaskURL(t *testing.T) {
 	})
 }
 
-// RFC 4918 treats an empty PROPFIND body as allprop; today it yields bare hrefs.
+// RFC 4918 treats an empty PROPFIND body as allprop; caldav-go yields bare hrefs.
 func TestPropfindEmptyBody(t *testing.T) {
 	e := setupTestEnv(t)
 	for path, href := range map[string]string{

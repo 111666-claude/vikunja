@@ -104,7 +104,7 @@ func TestPUTUpdatePreconditions(t *testing.T) {
 		{
 			name:    "no headers",
 			headers: func(string) map[string]string { return nil },
-			// 201 rather than 200/204 for an update.
+			// caldav-go answers an update with 201 rather than 200/204.
 			status: http.StatusCreated,
 		},
 		{
