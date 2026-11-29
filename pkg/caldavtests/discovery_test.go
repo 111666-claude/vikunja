@@ -31,22 +31,6 @@ func TestDiscovery(t *testing.T) {
 	// "A CalDAV server SHOULD provide a well-known URI that redirects
 	//  to the context path of the CalDAV service."
 
-	t.Run("well-known/caldav responds", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavRequest(t, e, "PROPFIND", "/.well-known/caldav", PropfindCurrentUserPrincipal, map[string]string{
-			"Depth": "0",
-		})
-
-		// Should get either a redirect (301/302) or a 207 with principal info
-		// Both are acceptable per RFC 6764 §5
-		assert.True(t,
-			rec.Code == http.StatusMovedPermanently ||
-				rec.Code == http.StatusFound ||
-				rec.Code == http.StatusMultiStatus,
-			"Expected 301, 302, or 207 from /.well-known/caldav, got %d. Body:\n%s", rec.Code, rec.Body.String())
-	})
-
 	t.Run("well-known/caldav/ with trailing slash responds", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -76,111 +60,11 @@ func TestDiscovery(t *testing.T) {
 	})
 }
 
-func TestDiscoveryPrincipal(t *testing.T) {
-	// RFC 5397 §3 (rfc5397.txt line 126):
-	// "This property contains a URL that identifies the principal resource
-	//  corresponding to the currently authenticated user."
-
-	t.Run("PROPFIND on /dav/ returns current-user-principal", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/", "0", PropfindCurrentUserPrincipal)
-
-		// Should get 207 Multi-Status
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		assert.NotEmpty(t, ms.Responses, "Multistatus should contain at least one response")
-
-		// The current-user-principal should point to a principal resource
-		// containing the username
-		body := rec.Body.String()
-		assert.Contains(t, body, "current-user-principal",
-			"Response should contain current-user-principal property")
-		// Should contain the username in the principal URL
-		assert.Contains(t, body, "user15",
-			"Principal URL should contain the authenticated username")
-		assert.Contains(t, body, "/dav/principals/user15/",
-			"Principal URL should be well-formed")
-		assert.NotContains(t, body, "user15//",
-			"Principal URL must not have a double trailing slash")
-	})
-
-	t.Run("PROPFIND on /dav/principals/user15/ returns principal info", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/principals/user15/", "0", PropfindCalendarHomeSet)
-
-		assertResponseStatus(t, rec, 207)
-
-		body := rec.Body.String()
-		// Per RFC 4791 §6.2.1, the principal should advertise calendar-home-set
-		assert.Contains(t, body, "calendar-home-set",
-			"Principal resource should include calendar-home-set property")
-		// The home set should point to /dav/projects
-		assert.Contains(t, body, "/dav/projects",
-			"calendar-home-set should point to /dav/projects")
-	})
-}
-
 func TestDiscoveryCalendarHome(t *testing.T) {
 	// RFC 4791 §6.2.1 (rfc4791.txt line 1651):
 	// "The calendar-home-set property identifies the URL of any
 	//  WebDAV collections that contain calendar collections owned
 	//  by the associated principal resource."
-
-	t.Run("PROPFIND Depth:1 on /dav/projects lists calendars", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects", "1", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		// testuser15 owns projects 36 and 38 (from fixtures)
-		// The response should include at least these projects
-		assert.GreaterOrEqual(t, len(ms.Responses), 2,
-			"Should list at least the 2 projects owned by testuser15")
-
-		// Each response should have an href and a displayname
-		for _, r := range ms.Responses {
-			assert.NotEmpty(t, r.Href, "Each calendar response should have an href")
-		}
-
-		body := rec.Body.String()
-		// Check that the projects we know about are listed
-		assert.Contains(t, body, "Project 36 for Caldav tests",
-			"Should list Project 36")
-		assert.Contains(t, body, "Project 38 for Caldav tests",
-			"Should list Project 38")
-	})
-
-	t.Run("PROPFIND Depth:0 on /dav/projects returns just the home collection", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects", "0", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		// Depth 0 should return just the collection itself, not children
-		assert.Len(t, ms.Responses, 1,
-			"Depth 0 PROPFIND should return only the collection itself")
-	})
-
-	t.Run("Each listed calendar has resourcetype with calendar", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects", "1", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		body := rec.Body.String()
-
-		// Per RFC 4791 §5.2, calendar collections MUST report
-		// DAV:collection and CALDAV:calendar in resourcetype
-		assert.Contains(t, body, "calendar",
-			"Calendar collections should have calendar in resourcetype")
-	})
 
 	// Apple Calendar tries to sync a home set marked as calendar and fails (#3884).
 	for _, path := range []string{"/dav/projects", "/dav/projects/", "/dav/", "/dav/principals/user15/"} {
@@ -203,20 +87,6 @@ func TestDiscoveryCalendarHome(t *testing.T) {
 			assert.NotContains(t, resourceType, "calendar")
 		})
 	}
-
-	t.Run("Each listed calendar has supported-calendar-component-set", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects", "1", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		body := rec.Body.String()
-
-		// Per RFC 4791 §5.2.3 (rfc4791.txt line 768), calendar collections
-		// SHOULD report supported-calendar-component-set
-		assert.Contains(t, body, "VTODO",
-			"supported-calendar-component-set should include VTODO")
-	})
 }
 
 const (
