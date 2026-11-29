@@ -44,8 +44,8 @@ func assertSummary(t *testing.T, e *echo.Echo, path, summary string) {
 	assert.Contains(t, rec.Body.String(), "SUMMARY:"+summary)
 }
 
-func TestPinPUTCreatePreconditions(t *testing.T) {
-	const uid = "pin-put-create"
+func TestPUTCreatePreconditions(t *testing.T) {
+	const uid = "put-create"
 	const path = "/dav/projects/36/" + uid + ".ics"
 
 	tests := []struct {
@@ -92,8 +92,8 @@ func TestPinPUTCreatePreconditions(t *testing.T) {
 	}
 }
 
-func TestPinPUTUpdatePreconditions(t *testing.T) {
-	const uid = "pin-put-update"
+func TestPUTUpdatePreconditions(t *testing.T) {
+	const uid = "put-update"
 	const path = "/dav/projects/36/" + uid + ".ics"
 
 	tests := []struct {
@@ -151,7 +151,7 @@ func TestPinPUTUpdatePreconditions(t *testing.T) {
 }
 
 // ProjectHandler parses the body of a PUT on a collection URL as a task and hands it on.
-func TestPinPUTOnCollection(t *testing.T) {
+func TestPUTOnCollection(t *testing.T) {
 	t.Run("new UID creates the task", func(t *testing.T) {
 		for _, path := range []string{
 			"/dav/projects/36",
@@ -159,7 +159,7 @@ func TestPinPUTOnCollection(t *testing.T) {
 		} {
 			t.Run(path, func(t *testing.T) {
 				e := setupTestEnv(t)
-				const uid = "pin-put-on-collection"
+				const uid = "put-on-collection"
 
 				rec := caldavPUT(t, e, path, NewVTodo(uid, "Via collection").Build())
 
@@ -177,13 +177,13 @@ func TestPinPUTOnCollection(t *testing.T) {
 
 		require.Equal(t, http.StatusCreated, rec.Code, "Body:\n%s", rec.Body.String())
 		assertETagHeader(t, rec, true)
-		assertSummary(t, e, pinTaskHref, "Overwritten via collection")
+		assertSummary(t, e, taskHref, "Overwritten via collection")
 	})
 
 	t.Run("home set", func(t *testing.T) {
 		e := setupTestEnv(t)
 
-		rec := caldavPUT(t, e, "/dav/projects", NewVTodo("pin-put-on-home", "Via home").Build())
+		rec := caldavPUT(t, e, "/dav/projects", NewVTodo("put-on-home", "Via home").Build())
 
 		assert.Equal(t, http.StatusNotFound, rec.Code, "Body:\n%s", rec.Body.String())
 		assertETagHeader(t, rec, false)

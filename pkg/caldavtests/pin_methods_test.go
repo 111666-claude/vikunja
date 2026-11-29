@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestPinUnsupportedMethods(t *testing.T) {
+func TestUnsupportedMethods(t *testing.T) {
 	methods := []string{
 		"MKCALENDAR",
 		"MKCOL",
@@ -39,7 +39,7 @@ func TestPinUnsupportedMethods(t *testing.T) {
 		"/dav/principals/user15/",
 		"/dav/projects",
 		"/dav/projects/36",
-		pinTaskHref,
+		taskHref,
 	}
 
 	e := setupTestEnv(t)

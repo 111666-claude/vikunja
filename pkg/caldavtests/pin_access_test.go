@@ -117,7 +117,7 @@ func assertAccess(t *testing.T, e *echo.Echo, username, project, taskUID, ownerU
 	}
 }
 
-func TestPinAccessPaths(t *testing.T) {
+func TestAccessPaths(t *testing.T) {
 	// user6 owns projects 6-12; user1 reaches them through the path named, user13 has no access.
 	tests := []struct {
 		name    string
@@ -164,7 +164,7 @@ func TestPinAccessPaths(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := setupTestEnv(t)
-			uid := "pin-access-" + tc.project
+			uid := "access-" + tc.project
 			created := caldavPUTWith(t, e, "/dav/projects/"+tc.project+"/"+uid+".ics", NewVTodo(uid, "Owned by user6").Build(), map[string]string{
 				"Authorization": basicAuthHeader("user6", fixturePassword),
 			})
@@ -191,7 +191,7 @@ func TestPinAccessPaths(t *testing.T) {
 	})
 }
 
-func TestPinAccessCollectionOnly(t *testing.T) {
+func TestAccessCollectionOnly(t *testing.T) {
 	type collectionExpectation struct {
 		propfind, report, options, putCreate int
 		allow                                string
@@ -267,14 +267,14 @@ func TestPinAccessCollectionOnly(t *testing.T) {
 			options := caldavRequest(t, e, http.MethodOptions, collection, "", map[string]string{"Authorization": auth})
 			assert.Equal(t, tc.want.options, options.Code, "OPTIONS")
 			assert.Equal(t, tc.want.allow, options.Header().Get("Allow"), "Allow")
-			create := caldavPUTWith(t, e, collection+"/pin-access-create.ics", NewVTodo("pin-access-create", "Created").Build(), map[string]string{"Authorization": auth})
+			create := caldavPUTWith(t, e, collection+"/access-create.ics", NewVTodo("access-create", "Created").Build(), map[string]string{"Authorization": auth})
 			assert.Equal(t, tc.want.putCreate, create.Code, "PUT create")
-			db.AssertMissing(t, "tasks", map[string]interface{}{"uid": "pin-access-create"})
+			db.AssertMissing(t, "tasks", map[string]interface{}{"uid": "access-create"})
 		})
 	}
 }
 
-func TestPinAccessGETCollection(t *testing.T) {
+func TestAccessGETCollection(t *testing.T) {
 	e := setupTestEnv(t)
 
 	rec := caldavRequest(t, e, http.MethodGet, "/dav/projects/36", "", map[string]string{
@@ -285,7 +285,7 @@ func TestPinAccessGETCollection(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "BEGIN:VCALENDAR")
 }
 
-func TestPinAccessForeignPrincipal(t *testing.T) {
+func TestAccessForeignPrincipal(t *testing.T) {
 	e := setupTestEnv(t)
 
 	for _, path := range []string{

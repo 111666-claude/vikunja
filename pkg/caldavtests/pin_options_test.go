@@ -29,7 +29,7 @@ const (
 	allowReadOnly       = "GET, HEAD, OPTIONS, PROPFIND, REPORT"
 )
 
-func TestPinOPTIONS(t *testing.T) {
+func TestOPTIONS(t *testing.T) {
 	tests := []struct {
 		name   string
 		path   string
@@ -68,7 +68,7 @@ func TestPinOPTIONS(t *testing.T) {
 		},
 		{
 			name:   "task in own project",
-			path:   pinTaskHref,
+			path:   taskHref,
 			status: http.StatusOK,
 			allow:  allowReadWrite,
 		},

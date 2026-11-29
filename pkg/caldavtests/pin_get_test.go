@@ -34,11 +34,11 @@ func assertLastModified(t *testing.T, rec *httptest.ResponseRecorder) {
 	assert.Greater(t, parsed.Year(), 2000, "Last-Modified %q", lastMod)
 }
 
-func TestPinGETAndHEADTask(t *testing.T) {
+func TestGETAndHEADTask(t *testing.T) {
 	e := setupTestEnv(t)
 
-	get := caldavGET(t, e, pinTaskHref)
-	head := caldavRequest(t, e, http.MethodHead, pinTaskHref, "", nil)
+	get := caldavGET(t, e, taskHref)
+	head := caldavRequest(t, e, http.MethodHead, taskHref, "", nil)
 
 	require.Equal(t, http.StatusOK, get.Code)
 	require.Equal(t, http.StatusOK, head.Code)
@@ -59,7 +59,7 @@ func TestPinGETAndHEADTask(t *testing.T) {
 	assert.Empty(t, head.Body.String())
 }
 
-func TestPinHEADMissingTask(t *testing.T) {
+func TestHEADMissingTask(t *testing.T) {
 	e := setupTestEnv(t)
 
 	rec := caldavRequest(t, e, http.MethodHead, "/dav/projects/36/nonexistent-uid.ics", "", nil)
@@ -68,7 +68,7 @@ func TestPinHEADMissingTask(t *testing.T) {
 	assert.Empty(t, rec.Body.String())
 }
 
-func TestPinGETCollection(t *testing.T) {
+func TestGETCollection(t *testing.T) {
 	e := setupTestEnv(t)
 
 	rec := caldavGET(t, e, "/dav/projects/36")
@@ -85,7 +85,7 @@ func TestPinGETCollection(t *testing.T) {
 	assert.Equal(t, responses[0].Propstats[200][davName("getetag")].canonical(), rec.Header().Get("ETag"))
 }
 
-func TestPinGETNonCalendarResources(t *testing.T) {
+func TestGETNonCalendarResources(t *testing.T) {
 	t.Run("home set", func(t *testing.T) {
 		e := setupTestEnv(t)
 

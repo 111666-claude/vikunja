@@ -58,12 +58,12 @@ func project36TaskHrefs() []string {
 	return hrefs
 }
 
-func TestPinReportCalendarMultiget(t *testing.T) {
+func TestReportCalendarMultigetMissingAndForeignHrefs(t *testing.T) {
 	e := setupTestEnv(t)
 	const missing = "/dav/projects/36/nonexistent-uid.ics"
 
 	rec := caldavREPORT(t, e, "/dav/projects/36", ReportCalendarMultiget(
-		pinTaskHref,
+		taskHref,
 		missing,
 		// Exists and is readable, but lives outside the requested collection: silently skipped.
 		"/dav/projects/38/uid-caldav-test-child-task-2.ics",
@@ -72,7 +72,7 @@ func TestPinReportCalendarMultiget(t *testing.T) {
 	require.Equal(t, 207, rec.Code, "Body:\n%s", rec.Body.String())
 	assertDAVResponses(t, rec, []expectedDAVResponse{
 		{
-			href: pinTaskHref,
+			href: taskHref,
 			ok: map[xml.Name]string{
 				davName("getetag"):       anyValue,
 				calName("calendar-data"): anyValue,
@@ -85,7 +85,7 @@ func TestPinReportCalendarMultiget(t *testing.T) {
 	})
 }
 
-func TestPinReportUnknownType(t *testing.T) {
+func TestReportUnknownType(t *testing.T) {
 	e := setupTestEnv(t)
 
 	rec := caldavREPORT(t, e, "/dav/projects/36", `<?xml version="1.0" encoding="utf-8" ?>
@@ -97,7 +97,7 @@ func TestPinReportUnknownType(t *testing.T) {
 	assert.Empty(t, rec.Body.String())
 }
 
-func TestPinReportCalendarQuery(t *testing.T) {
+func TestReportCalendarQueryFilters(t *testing.T) {
 	tests := []struct {
 		name   string
 		filter string

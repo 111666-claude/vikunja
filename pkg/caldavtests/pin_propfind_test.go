@@ -27,7 +27,7 @@ import (
 // These tests pin what the server answers today, including the parts that look wrong.
 
 const (
-	pinTaskHref     = "/dav/projects/36/uid-caldav-test.ics"
+	taskHref        = "/dav/projects/36/uid-caldav-test.ics"
 	user15Principal = "/dav/principals/user15/"
 	zeroLastMod     = "Mon, 01 Jan 0001 00:00:00 GMT"
 
@@ -167,7 +167,7 @@ func minimal(responses []expectedDAVResponse) []expectedDAVResponse {
 	return out
 }
 
-func TestPinPropfindMatrix(t *testing.T) {
+func TestPropfindMatrix(t *testing.T) {
 	type resourceKind struct {
 		name    string
 		path    string
@@ -181,7 +181,7 @@ func TestPinPropfindMatrix(t *testing.T) {
 	}
 
 	// A task URL answers as its whole project; Depth 1 lists every task, repeating the requested href.
-	taskURLAsCollection := expectCalendar(pinTaskHref, "Project 36 for Caldav tests", user15Principal)
+	taskURLAsCollection := expectCalendar(taskHref, "Project 36 for Caldav tests", user15Principal)
 
 	kinds := []resourceKind{
 		{
@@ -220,7 +220,7 @@ func TestPinPropfindMatrix(t *testing.T) {
 		},
 		{
 			name:    "task resource",
-			path:    pinTaskHref,
+			path:    taskHref,
 			shallow: []expectedDAVResponse{taskURLAsCollection},
 			deep:    append([]expectedDAVResponse{taskURLAsCollection}, project36Tasks(user15Principal)...),
 		},
@@ -268,7 +268,7 @@ func TestPinPropfindMatrix(t *testing.T) {
 	}
 }
 
-func TestPinPropfindTaskURLReportsProjectETag(t *testing.T) {
+func TestPropfindTaskURLReportsProjectETag(t *testing.T) {
 	e := setupTestEnv(t)
 
 	etagOf := func(path string) string {
@@ -282,15 +282,15 @@ func TestPinPropfindTaskURLReportsProjectETag(t *testing.T) {
 	}
 
 	projectETag := etagOf("/dav/projects/36")
-	assert.Equal(t, projectETag, etagOf(pinTaskHref))
+	assert.Equal(t, projectETag, etagOf(taskHref))
 
-	get := caldavGET(t, e, pinTaskHref)
+	get := caldavGET(t, e, taskHref)
 	require.Equal(t, 200, get.Code)
 	assert.NotEqual(t, projectETag, get.Header().Get("ETag"), "GET answers with the task's own ETag")
 }
 
 // The task URL is not looked up at all: a UID that does not exist still answers with the project.
-func TestPinPropfindMissingTaskURL(t *testing.T) {
+func TestPropfindMissingTaskURL(t *testing.T) {
 	e := setupTestEnv(t)
 	const href = "/dav/projects/36/does-not-exist.ics"
 
@@ -303,14 +303,14 @@ func TestPinPropfindMissingTaskURL(t *testing.T) {
 }
 
 // RFC 4918 treats an empty PROPFIND body as allprop; today it yields bare hrefs.
-func TestPinPropfindEmptyBody(t *testing.T) {
+func TestPropfindEmptyBody(t *testing.T) {
 	e := setupTestEnv(t)
 	for path, href := range map[string]string{
 		"/dav/":                   "/dav",
 		"/dav/principals/user15/": "/dav/projects",
 		"/dav/projects":           "/dav/projects",
 		"/dav/projects/36":        "/dav/projects/36",
-		pinTaskHref:               pinTaskHref,
+		taskHref:                  taskHref,
 	} {
 		t.Run(path, func(t *testing.T) {
 			rec := caldavPROPFIND(t, e, path, "0", "")
@@ -322,7 +322,7 @@ func TestPinPropfindEmptyBody(t *testing.T) {
 }
 
 // The unknown property is echoed in the 404 propstat without its namespace.
-func TestPinPropfindUnknownNamespace(t *testing.T) {
+func TestPropfindUnknownNamespace(t *testing.T) {
 	e := setupTestEnv(t)
 	body := `<?xml version="1.0" encoding="utf-8" ?>
 <D:propfind xmlns:D="DAV:" xmlns:X="urn:x-vikunja-unknown">
