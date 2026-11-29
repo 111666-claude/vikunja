@@ -619,3 +619,48 @@ func TestCRUDDelete(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code, "Task should be gone after delete")
 	})
 }
+
+func TestDELETE(t *testing.T) {
+	t.Run("collection", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		rec := caldavDELETE(t, e, "/dav/projects/36")
+
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, "Body:\n%s", rec.Body.String())
+		assert.Empty(t, rec.Body.String())
+		assert.Equal(t, http.StatusOK, caldavGET(t, e, taskHref).Code)
+	})
+
+	t.Run("home set", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		rec := caldavDELETE(t, e, "/dav/projects")
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code, "Body:\n%s", rec.Body.String())
+	})
+
+	t.Run("stale If-Match", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		rec := caldavRequest(t, e, http.MethodDelete, taskHref, "", map[string]string{"If-Match": `"stale"`})
+
+		assert.Equal(t, http.StatusPreconditionFailed, rec.Code, "Body:\n%s", rec.Body.String())
+		assert.Equal(t, http.StatusOK, caldavGET(t, e, taskHref).Code)
+	})
+
+	for name, ifMatch := range map[string]func(etag string) string{
+		"matching If-Match": func(etag string) string { return etag },
+		"If-Match star":     func(string) string { return "*" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupTestEnv(t)
+			etag := caldavGET(t, e, taskHref).Header().Get("ETag")
+			require.NotEmpty(t, etag)
+
+			rec := caldavRequest(t, e, http.MethodDelete, taskHref, "", map[string]string{"If-Match": ifMatch(etag)})
+
+			assert.Equal(t, http.StatusNoContent, rec.Code, "Body:\n%s", rec.Body.String())
+			assert.Equal(t, http.StatusNotFound, caldavGET(t, e, taskHref).Code)
+		})
+	}
+}
