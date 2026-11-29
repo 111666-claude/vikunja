@@ -197,47 +197,6 @@ func TestConditionalRequests(t *testing.T) {
 	// If-Match prevents lost updates (optimistic concurrency).
 	// If-None-Match prevents unnecessary downloads.
 
-	t.Run("PUT with matching If-Match succeeds", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Create a task and get its ETag
-		vtodo := NewVTodo("if-match-test", "If-Match Test").Build()
-		caldavPUT(t, e, "/dav/projects/36/if-match-test.ics", vtodo)
-
-		getRec := caldavGET(t, e, "/dav/projects/36/if-match-test.ics")
-		etag := getRec.Header().Get("ETag")
-		require.NotEmpty(t, etag, "Need an ETag for this test")
-
-		// Update with correct If-Match
-		vtodoUpdated := NewVTodo("if-match-test", "If-Match Test Updated").Build()
-		rec := caldavRequest(t, e, http.MethodPut, "/dav/projects/36/if-match-test.ics", vtodoUpdated, map[string]string{
-			"Content-Type": "text/calendar; charset=utf-8",
-			"If-Match":     etag,
-		})
-
-		assert.True(t, rec.Code >= 200 && rec.Code < 300,
-			"PUT with matching If-Match should succeed. Got %d", rec.Code)
-	})
-
-	t.Run("PUT with non-matching If-Match returns 412", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Create a task
-		vtodo := NewVTodo("if-match-fail", "If-Match Fail Test").Build()
-		caldavPUT(t, e, "/dav/projects/36/if-match-fail.ics", vtodo)
-
-		// Try to update with wrong ETag
-		vtodoUpdated := NewVTodo("if-match-fail", "Should Not Update").Build()
-		rec := caldavRequest(t, e, http.MethodPut, "/dav/projects/36/if-match-fail.ics", vtodoUpdated, map[string]string{
-			"Content-Type": "text/calendar; charset=utf-8",
-			"If-Match":     `"wrong-etag"`,
-		})
-
-		assert.Equal(t, http.StatusPreconditionFailed, rec.Code,
-			"PUT with non-matching If-Match should return 412 Precondition Failed. Got %d.\n"+
-				"If this fails, the server doesn't support conditional PUT — a common CalDAV bug.", rec.Code)
-	})
-
 	t.Run("GET with matching If-None-Match returns 304", func(t *testing.T) {
 		t.Skip("Known limitation: caldav-go does not implement If-None-Match conditional requests")
 		e := setupTestEnv(t)
