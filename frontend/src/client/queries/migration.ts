@@ -119,9 +119,15 @@ export function startMigrationMutationOptions() {
 			switch (input.kind) {
 				case 'file': return (await fileOperations[input.provider]({body: {import: input.file}})).data
 				case 'oauth': return (await oauthOperations[input.provider]({body: input.body})).data
-				case 'credentials': return input.provider === 'kaneo'
-					? (await migrationKaneoMigrate({body: input.body})).data
-					: (await migrationPlankaMigrate({body: input.body})).data
+				case 'credentials':
+					switch (input.provider) {
+						case 'kaneo': return (await migrationKaneoMigrate({body: input.body})).data
+						case 'planka': return (await migrationPlankaMigrate({body: input.body})).data
+						default: {
+							const unhandled: never = input
+							return unhandled
+						}
+					}
 				case 'csv': return (await csvOperations[input.provider]({body: input.body})).data
 			}
 		},
