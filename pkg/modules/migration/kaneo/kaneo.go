@@ -19,6 +19,9 @@ package kaneo
 import (
 	"context"
 	"time"
+
+	"code.vikunja.io/api/pkg/modules/migration"
+	"code.vikunja.io/api/pkg/user"
 )
 
 type Migrator struct {
@@ -37,4 +40,20 @@ func (m *Migrator) CheckCredentials() error {
 	defer cancel()
 	_, err = c.workspaces(ctx)
 	return err
+}
+
+func (m *Migrator) Migrate(u *user.User) error {
+	c, err := newClient(m.URL, m.Token)
+	if err != nil {
+		return err
+	}
+	ws, err := fetchAll(context.Background(), c)
+	if err != nil {
+		return err
+	}
+	projects, err := convert(ws, c.download)
+	if err != nil {
+		return err
+	}
+	return migration.InsertFromStructure(projects, u)
 }

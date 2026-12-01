@@ -1270,11 +1270,11 @@ export type MigrationCredentialsBody = {
      */
     readonly $schema?: string;
     /**
-     * The password to log in with. Only used when no token is given.
+     * The password to log in with. For Planka password login.
      */
     password?: string;
     /**
-     * An API key or access token for the instance. Alternative to username and password.
+     * An API key or access token for the instance. Required for Kaneo.
      */
     token?: string;
     /**
@@ -1282,7 +1282,7 @@ export type MigrationCredentialsBody = {
      */
     url?: string;
     /**
-     * The username or email to log in with. Only used when no token is given.
+     * The username or email to log in with. For Planka password login.
      */
     username?: string;
 };
@@ -4685,11 +4685,11 @@ export type LoginWritable = {
 
 export type MigrationCredentialsBodyWritable = {
     /**
-     * The password to log in with. Only used when no token is given.
+     * The password to log in with. For Planka password login.
      */
     password?: string;
     /**
-     * An API key or access token for the instance. Alternative to username and password.
+     * An API key or access token for the instance. Required for Kaneo.
      */
     token?: string;
     /**
@@ -4697,7 +4697,7 @@ export type MigrationCredentialsBodyWritable = {
      */
     url?: string;
     /**
-     * The username or email to log in with. Only used when no token is given.
+     * The username or email to log in with. For Planka password login.
      */
     username?: string;
 };
@@ -7312,6 +7312,56 @@ export type MigrationCsvStatusResponses = {
 };
 
 export type MigrationCsvStatusResponse = MigrationCsvStatusResponses[keyof MigrationCsvStatusResponses];
+
+export type MigrationKaneoMigrateData = {
+    body: MigrationCredentialsBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/migration/kaneo/migrate';
+};
+
+export type MigrationKaneoMigrateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type MigrationKaneoMigrateError = MigrationKaneoMigrateErrors[keyof MigrationKaneoMigrateErrors];
+
+export type MigrationKaneoMigrateResponses = {
+    /**
+     * OK
+     */
+    200: MigrationStartedBodyBody;
+};
+
+export type MigrationKaneoMigrateResponse = MigrationKaneoMigrateResponses[keyof MigrationKaneoMigrateResponses];
+
+export type MigrationKaneoStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/migration/kaneo/status';
+};
+
+export type MigrationKaneoStatusErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type MigrationKaneoStatusError = MigrationKaneoStatusErrors[keyof MigrationKaneoStatusErrors];
+
+export type MigrationKaneoStatusResponses = {
+    /**
+     * OK
+     */
+    200: Status;
+};
+
+export type MigrationKaneoStatusResponse = MigrationKaneoStatusResponses[keyof MigrationKaneoStatusResponses];
 
 export type MigrationMicrosoftTodoAuthData = {
     body?: never;

@@ -18,6 +18,7 @@ package apiv2
 
 import (
 	"code.vikunja.io/api/pkg/modules/migration"
+	"code.vikunja.io/api/pkg/modules/migration/kaneo"
 	"code.vikunja.io/api/pkg/modules/migration/planka"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -27,15 +28,16 @@ import (
 // another instance the user has an account on. Either token or username + password must be given.
 type migrationCredentialsBody struct {
 	URL      string `json:"url" doc:"The base url of the instance to import from, e.g. https://planka.example.com."`
-	Token    string `json:"token,omitempty" doc:"An API key or access token for the instance. Alternative to username and password."`
-	Username string `json:"username,omitempty" doc:"The username or email to log in with. Only used when no token is given."`
-	Password string `json:"password,omitempty" doc:"The password to log in with. Only used when no token is given."`
+	Token    string `json:"token,omitempty" doc:"An API key or access token for the instance. Required for Kaneo."`
+	Username string `json:"username,omitempty" doc:"The username or email to log in with. For Planka password login."`
+	Password string `json:"password,omitempty" doc:"The password to log in with. For Planka password login."`
 }
 
-// RegisterMigrationCredentialsRoutes wires the credential-based migrators (Planka) onto the Huma API.
+// RegisterMigrationCredentialsRoutes wires the credential-based migrators onto the Huma API.
 // They are always enabled since they need no server-side API keys.
 func RegisterMigrationCredentialsRoutes(api huma.API) {
 	registerCredentialsMigrator(api, func() migration.Migrator { return &planka.Migrator{} })
+	registerCredentialsMigrator(api, func() migration.Migrator { return &kaneo.Migrator{} })
 }
 
 func init() { AddRouteRegistrar(RegisterMigrationCredentialsRoutes) }
