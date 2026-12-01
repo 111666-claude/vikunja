@@ -122,7 +122,6 @@ func TestPropPatchCalendarColor(t *testing.T) {
 			status: status,
 		}}
 	}
-	// user1 has a read share on user6's project 9.
 	asUser1 := map[string]string{"Authorization": basicAuthHeader(testuser1.Username, fixturePassword)}
 
 	t.Run("the owner sets a color", func(t *testing.T) {
@@ -348,7 +347,6 @@ func TestPropPatchTarget(t *testing.T) {
 	})
 
 	t.Run("a task that is not in the collection is missing", func(t *testing.T) {
-		// uid-caldav-test lives in project 36; user15 can read 38 too.
 		rec := caldavRequest(t, e, "PROPPATCH", "/dav/projects/38/uid-caldav-test.ics", proppatchDisplayName, nil)
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
