@@ -27,9 +27,9 @@ import (
 	"regexp"
 	"strings"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/modules/migration"
 	"code.vikunja.io/api/pkg/notifications"
 	"code.vikunja.io/api/pkg/utils"
 	"github.com/yuin/goldmark/v2/ast"
@@ -49,8 +49,7 @@ func (c *client) download(id string) (*files.File, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	maxMB := config.GetMaxFileSizeInMBytes()
-	limit := min(remaining, int64(min(maxMB, uint64(maxAssetBytes>>20)))<<20)
+	limit := min(remaining, migration.MaxDownloadSize())
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	c.assetBytes += int64(len(data))
 	if c.assetBytes > maxAssetBytes {
