@@ -117,7 +117,6 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 			c.block(delay)
 			continue
 		}
-		c.touch()
 		if resp.StatusCode == http.StatusOK {
 			return resp, nil
 		}
@@ -172,15 +171,6 @@ func (c *client) block(d time.Duration) {
 	kaneoLimits.m[c.limitKey] = &keyWindow{
 		count: kaneoLimit,
 		last:  c.now().Add(d - kaneoWindow),
-	}
-}
-
-// touch moves the window anchor to the response, which is never earlier than Kaneo's own anchor.
-func (c *client) touch() {
-	kaneoLimits.Lock()
-	defer kaneoLimits.Unlock()
-	if w := kaneoLimits.m[c.limitKey]; w != nil {
-		w.last = c.now()
 	}
 }
 
