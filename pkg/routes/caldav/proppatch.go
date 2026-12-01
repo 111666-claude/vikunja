@@ -157,12 +157,7 @@ func propPatchCollection(c *echo.Context, u *user.User, t collectionTarget) erro
 }
 
 func propPatchTask(c *echo.Context, u *user.User, t taskTarget) error {
-	// Before the body: a missing object answers 404 whatever the body holds.
-	task, err := caldavpkg.GetObject(t.collection.calendar, u, t.uid)
-	if err != nil {
-		return writeError(c, err)
-	}
-	body, err := readBody(c, u, t, maxPropRequestBodySize)
+	object, body, err := readObjectBody(c, u, t, maxPropRequestBodySize)
 	if err != nil {
 		return writeError(c, err)
 	}
@@ -170,7 +165,7 @@ func propPatchTask(c *echo.Context, u *user.User, t taskTarget) error {
 	if err != nil {
 		return writeError(c, err)
 	}
-	return writePropPatchResponse(c, taskURL(t.collection.calendar.Project().ID, task), refuseAll(instructions))
+	return writePropPatchResponse(c, object.href, refuseAll(instructions))
 }
 
 func refuseAll(instructions []*propPatchInstruction) []propPatchResult {
