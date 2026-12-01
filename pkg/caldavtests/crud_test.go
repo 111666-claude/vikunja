@@ -66,23 +66,6 @@ func TestCRUDCreate(t *testing.T) {
 }
 
 func TestCRUDRead(t *testing.T) {
-	t.Run("GET existing task returns VCALENDAR", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Task 40 (uid-caldav-test) exists in project 36 from fixtures
-		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test.ics")
-
-		assert.Equal(t, http.StatusOK, rec.Code)
-
-		body := rec.Body.String()
-		assert.Contains(t, body, "BEGIN:VCALENDAR")
-		assert.Contains(t, body, "BEGIN:VTODO")
-		assert.Contains(t, body, "UID:uid-caldav-test")
-		assert.Contains(t, body, "SUMMARY:Title Caldav Test")
-		assert.Contains(t, body, "END:VTODO")
-		assert.Contains(t, body, "END:VCALENDAR")
-	})
-
 	t.Run("GET nonexistent task returns 404", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -92,29 +75,13 @@ func TestCRUDRead(t *testing.T) {
 			"GET nonexistent task should return 404")
 	})
 
-	t.Run("GET project returns all tasks as VCALENDAR", func(t *testing.T) {
+	t.Run("GET task without .ics suffix", func(t *testing.T) {
 		e := setupTestEnv(t)
 
-		rec := caldavGET(t, e, "/dav/projects/36")
+		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test")
 
 		assert.Equal(t, http.StatusOK, rec.Code)
-
-		body := rec.Body.String()
-		assert.Contains(t, body, "BEGIN:VCALENDAR")
-		assert.Contains(t, body, "X-WR-CALNAME:Project 36 for Caldav tests")
-		// Should contain multiple VTODOs
-		assert.Contains(t, body, "uid-caldav-test")
-	})
-
-	t.Run("GET task without .ics suffix works", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Some clients may not include .ics suffix
-		rec := caldavGET(t, e, "/dav/projects/36/uid-caldav-test")
-		// This might 404 depending on implementation — document the behavior
-		// Either 200 or 404 is acceptable, but should be consistent
-		assert.True(t, rec.Code == http.StatusOK || rec.Code == http.StatusNotFound,
-			"GET without .ics should return 200 or 404, got %d", rec.Code)
+		assert.Contains(t, rec.Body.String(), "UID:uid-caldav-test\n")
 	})
 }
 
@@ -140,6 +107,8 @@ func TestGETAndHEADTask(t *testing.T) {
 	assert.Regexp(t, `^"40-\d+"$`, etag)
 	assertLastModified(t, get)
 	assert.Equal(t, 1, strings.Count(get.Body.String(), "BEGIN:VTODO"))
+	assert.Contains(t, get.Body.String(), "UID:uid-caldav-test\n")
+	assert.Contains(t, get.Body.String(), "SUMMARY:Title Caldav Test\n")
 
 	for _, h := range []string{
 		"Content-Type",
@@ -168,6 +137,8 @@ func TestGETCollection(t *testing.T) {
 	assert.Equal(t, "text/calendar", rec.Header().Get("Content-Type"))
 	assertLastModified(t, rec)
 	assert.Equal(t, len(project36TaskTitles), strings.Count(rec.Body.String(), "BEGIN:VTODO"))
+	assert.Contains(t, rec.Body.String(), "PRODID:-//Vikunja Todo App//EN\n")
+	assert.Contains(t, rec.Body.String(), "X-WR-CALNAME:Project 36 for Caldav tests\n")
 
 	propfind := caldavPROPFIND(t, e, "/dav/projects/36", "0", PropfindDiscoveryProps)
 	require.Equal(t, 207, propfind.Code)

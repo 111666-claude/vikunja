@@ -36,17 +36,6 @@ import (
 )
 
 func TestCaldav(t *testing.T) {
-	t.Run("Delivers VTODO for project", func(t *testing.T) {
-		e, _ := setupTestEnv()
-		rec, err := newCaldavTestRequestWithUser(t, e, http.MethodGet, caldav.ProjectHandler, &testuser15, ``, nil, map[string]string{"project": "36"})
-		require.NoError(t, err)
-		assert.Contains(t, rec.Body.String(), "BEGIN:VCALENDAR")
-		assert.Contains(t, rec.Body.String(), "PRODID:-//Vikunja Todo App//EN")
-		assert.Contains(t, rec.Body.String(), "X-WR-CALNAME:Project 36 for Caldav tests")
-		assert.Contains(t, rec.Body.String(), "BEGIN:VTODO")
-		assert.Contains(t, rec.Body.String(), "END:VTODO")
-		assert.Contains(t, rec.Body.String(), "END:VCALENDAR")
-	})
 	t.Run("Returns 404 for non-integer project param", func(t *testing.T) {
 		e, _ := setupTestEnv()
 		rec, err := newCaldavTestRequestWithUser(t, e, http.MethodGet, caldav.ProjectHandler, &testuser15, ``, nil, map[string]string{"project": "E6948AA3-86CC-40A1-874D-3B0A02FAA781"})
