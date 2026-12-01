@@ -139,7 +139,7 @@ func canSetColor(s *xorm.Session, cal Calendar, a web.Auth) (bool, error) {
 	return cal.CanUpdate(s, a)
 }
 
-// SetCalendarColor stores hex, six hex digits or empty to clear it, as the calendar's colour.
+// SetCalendarColor stores hex as the calendar's colour; empty clears it.
 func SetCalendarColor(ctx context.Context, cal Calendar, a web.Auth, hex string) error {
 	return handler.DoUpdate(ctx, &colorUpdate{
 		cal: cal,
@@ -171,6 +171,5 @@ func (u *colorUpdate) Update(s *xorm.Session, a web.Auth) error {
 		return err
 	}
 	project.HexColor = u.hex
-	u.Project = project
 	return project.Update(s, a)
 }

@@ -25,19 +25,10 @@ import (
 	caldavpkg "code.vikunja.io/api/pkg/caldav"
 	"code.vikunja.io/api/pkg/user"
 
-	"github.com/asaskevich/govalidator"
 	"github.com/labstack/echo/v5"
 )
 
 const maxPropPatchProperties = 100
-
-func normalizeCalendarColor(value string) (hex string, ok bool) {
-	hex = strings.TrimPrefix(strings.TrimSpace(value), "#")
-	if (len(hex) != 6 && len(hex) != 8) || !govalidator.IsHexadecimal(hex) {
-		return "", false
-	}
-	return hex[:6], true
-}
 
 type propPatchInstruction struct {
 	name   xml.Name
@@ -120,7 +111,7 @@ func propPatchCollection(c *echo.Context, u *user.User, t collectionTarget) erro
 		}
 		hex, ok := "", true
 		if !in.remove {
-			hex, ok = normalizeCalendarColor(in.value)
+			hex, ok = caldavpkg.ParseAppleColor(in.value)
 		}
 		if ok {
 			color = &hex
