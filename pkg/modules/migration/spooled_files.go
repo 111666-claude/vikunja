@@ -29,12 +29,13 @@ import (
 // Downloading up front keeps the slow requests out of the insert transaction.
 type SpooledFiles struct {
 	dir         string
-	attachments map[*models.TaskAttachment]spooledFile
+	attachments map[*models.TaskAttachment]*spooledFile
 }
 
 type spooledFile struct {
-	path string
-	size int64
+	path    string
+	size    int64
+	pending int
 }
 
 func NewSpooledFiles() (*SpooledFiles, error) {
@@ -44,7 +45,7 @@ func NewSpooledFiles() (*SpooledFiles, error) {
 	}
 	return &SpooledFiles{
 		dir:         dir,
-		attachments: make(map[*models.TaskAttachment]spooledFile),
+		attachments: make(map[*models.TaskAttachment]*spooledFile),
 	}, nil
 }
 
@@ -54,12 +55,25 @@ func (s *SpooledFiles) Close() error {
 
 // DownloadAttachment returns files.ErrFileIsTooLarge for a file above files.maxsize.
 func (s *SpooledFiles) DownloadAttachment(hc *http.Client, url string, headers http.Header, name, mime string) (*models.TaskAttachment, error) {
+	return s.spool(name, mime, func(w io.Writer) (int64, error) {
+		return downloadTo(w, hc, url, headers, MaxDownloadSize())
+	})
+}
+
+// Spool returns files.ErrFileIsTooLarge for a file above files.maxsize.
+func (s *SpooledFiles) Spool(r io.Reader, name, mime string) (*models.TaskAttachment, error) {
+	return s.spool(name, mime, func(w io.Writer) (int64, error) {
+		return copyLimited(w, r, MaxDownloadSize())
+	})
+}
+
+func (s *SpooledFiles) spool(name, mime string, write func(io.Writer) (int64, error)) (*models.TaskAttachment, error) {
 	f, err := os.CreateTemp(s.dir, "attachment-*")
 	if err != nil {
 		return nil, &ErrSpoolFailed{Err: err}
 	}
 
-	size, err := downloadTo(spoolWriter{f: f}, hc, url, headers, MaxDownloadSize())
+	size, err := write(spoolWriter{f: f})
 	if closeErr := f.Close(); err == nil && closeErr != nil {
 		err = &ErrSpoolFailed{Err: closeErr}
 	}
@@ -80,8 +94,22 @@ func (s *SpooledFiles) DownloadAttachment(hc *http.Client, url string, headers h
 		_ = os.Remove(f.Name())
 		return attachment, nil
 	}
-	s.attachments[attachment] = spooledFile{path: f.Name(), size: size}
+	s.attachments[attachment] = &spooledFile{path: f.Name(), size: size, pending: 1}
 	return attachment, nil
+}
+
+// Share returns another attachment backed by the same spooled file, for attaching it to one more task.
+func (s *SpooledFiles) Share(attachment *models.TaskAttachment) *models.TaskAttachment {
+	shared := &models.TaskAttachment{File: &files.File{
+		Name: attachment.File.Name,
+		Mime: attachment.File.Mime,
+		Size: attachment.File.Size,
+	}}
+	if spooled, has := s.attachments[attachment]; has {
+		spooled.pending++
+		s.attachments[shared] = spooled
+	}
+	return shared
 }
 
 // spoolWriter marks file write errors, which io.Copy would return like body read errors.
@@ -107,7 +135,21 @@ func (s *SpooledFiles) OpenAttachment(attachment *models.TaskAttachment) (io.Rea
 	if err != nil {
 		return nil, 0, &ErrSpoolFailed{Err: err}
 	}
-	return RemoveOnClose{File: f}, spooled.size, nil
+	return spooledReader{File: f, spooled: spooled}, spooled.size, nil
+}
+
+type spooledReader struct {
+	*os.File
+	spooled *spooledFile
+}
+
+func (r spooledReader) Close() error {
+	err := r.File.Close()
+	r.spooled.pending--
+	if r.spooled.pending == 0 {
+		_ = os.Remove(r.Name())
+	}
+	return err
 }
 
 func (s *SpooledFiles) OpenBackground(_ *models.ProjectWithTasksAndBuckets) (io.ReadSeekCloser, int64, error) {
