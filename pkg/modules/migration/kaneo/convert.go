@@ -103,12 +103,13 @@ func (c *converter) newProject(title, description string) (*models.ProjectWithTa
 }
 
 func (c *converter) board(p project, out *models.ProjectWithTasksAndBuckets) error {
-	view := &models.ProjectView{ID: 4, Title: "Kanban", ViewKind: models.ProjectViewKindKanban, Position: 400, BucketConfigurationMode: models.BucketConfigurationModeManual}
-	out.Views = []*models.ProjectView{
-		{ID: 1, Title: "List", ViewKind: models.ProjectViewKindList, Position: 100, Filter: &models.TaskCollection{Filter: "done = false"}},
-		{ID: 2, Title: "Gantt", ViewKind: models.ProjectViewKindGantt, Position: 200},
-		{ID: 3, Title: "Table", ViewKind: models.ProjectViewKindTable, Position: 300},
-		view,
+	out.Views = models.DefaultProjectViews(true)
+	var view *models.ProjectView
+	for i, v := range out.Views {
+		v.ID = int64(i + 1)
+		if v.ViewKind == models.ProjectViewKindKanban {
+			view = v
+		}
 	}
 	if err := c.count(len(out.Views) + len(p.Columns) + (1+len(out.Views))*len(p.Tasks)); err != nil {
 		return err
