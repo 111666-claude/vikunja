@@ -123,10 +123,7 @@ export function startMigrationMutationOptions() {
 					switch (input.provider) {
 						case 'kaneo': return (await migrationKaneoMigrate({body: input.body})).data
 						case 'planka': return (await migrationPlankaMigrate({body: input.body})).data
-						default: {
-							const unhandled: never = input
-							return unhandled
-						}
+						default: return input satisfies never
 					}
 				case 'csv': return (await csvOperations[input.provider]({body: input.body})).data
 			}
