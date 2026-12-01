@@ -17,10 +17,16 @@
 package caldavtests
 
 import (
+	"encoding/xml"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/models"
+
+	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -144,6 +150,47 @@ func TestCTagBehavior(t *testing.T) {
 	})
 }
 
+// iOS Reminders polls only the home-set listing.
+func TestHomeSetCTag(t *testing.T) {
+	homeSetCTag := func(t *testing.T, e *echo.Echo) string {
+		t.Helper()
+		for _, r := range parseDAVResponses(t, caldavPROPFIND(t, e, "/dav/projects", "1", PropfindDiscoveryProps)) {
+			if r.Href == "/dav/projects/36" {
+				ctag := r.Propstats[200][csGetCTag].canonical()
+				require.NotEmpty(t, ctag)
+				return ctag
+			}
+		}
+		t.Fatal("project 36 is not listed")
+		return ""
+	}
+
+	t.Run("changes after a task is created", func(t *testing.T) {
+		e := setupTestEnv(t)
+		before := homeSetCTag(t, e)
+
+		require.Equal(t, http.StatusCreated, caldavPUT(t, e, "/dav/projects/36/home-ctag.ics", NewVTodo("home-ctag", "Home CTag").Build()).Code)
+
+		assert.NotEqual(t, before, homeSetCTag(t, e))
+	})
+
+	t.Run("changes after a label is added to a task", func(t *testing.T) {
+		e := setupTestEnv(t)
+		before := homeSetCTag(t, e)
+
+		s := db.NewSession()
+		defer s.Close()
+		labelTask := &models.LabelTask{
+			TaskID:  40,
+			LabelID: 5,
+		}
+		require.NoError(t, labelTask.Create(s, &testuser15))
+		require.NoError(t, s.Commit())
+
+		assert.NotEqual(t, before, homeSetCTag(t, e))
+	})
+}
+
 func TestConditionalRequests(t *testing.T) {
 	// RFC 4918 requires support for conditional requests using ETags.
 	// If-Match prevents lost updates (optimistic concurrency).
@@ -166,5 +213,133 @@ func TestConditionalRequests(t *testing.T) {
 		assert.Equal(t, http.StatusNotModified, rec2.Code,
 			"GET with matching If-None-Match should return 304 Not Modified. Got %d.\n"+
 				"If this fails, the server doesn't support conditional GET — clients re-download unnecessarily.", rec2.Code)
+	})
+}
+
+func syncCollection(token string) string {
+	return `<D:sync-collection xmlns:D="DAV:"><D:sync-token>` + token +
+		`</D:sync-token><D:sync-level>1</D:sync-level><D:prop><D:getetag/></D:prop></D:sync-collection>`
+}
+
+func TestSyncCollectionTokens(t *testing.T) {
+	e := setupTestEnv(t)
+
+	for name, token := range map[string]string{
+		"malformed":                   "not-a-valid-token",
+		"of another calendar":         `data:,"99-1000000000"`,
+		"older than the trash window": `data:,"36-` + strconv.FormatInt(time.Now().Add(-models.TrashRetention-time.Hour).Unix(), 10) + `"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertDAVError(t, caldavREPORT(t, e, "/dav/projects/36", syncCollection(token)), davName("valid-sync-token"))
+		})
+	}
+
+	t.Run("from the future", func(t *testing.T) {
+		rec := caldavREPORT(t, e, "/dav/projects/36", syncCollection(`data:,"36-9999999999"`))
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		assertDAVResponses(t, rec, nil)
+	})
+}
+
+func TestSyncCollectionReportsADeletion(t *testing.T) {
+	e := setupTestEnv(t)
+	token := `data:,"36-` + strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10) + `"`
+	require.Equal(t, http.StatusNoContent, caldavDELETE(t, e, taskHref).Code)
+
+	rec := caldavREPORT(t, e, "/dav/projects/36", syncCollection(token))
+
+	require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+	assertDAVResponses(t, rec, []expectedDAVResponse{{
+		href:   taskHref,
+		status: http.StatusNotFound,
+	}})
+}
+
+func TestSyncCollectionAfterPurge(t *testing.T) {
+	deletedAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	purge := func(t *testing.T, taskID int64) {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		_, err := s.Unscoped().ID(taskID).Cols("deleted_at").NoAutoTime().Update(&models.Task{
+			DeletedAt: deletedAt,
+		})
+		require.NoError(t, err)
+		task := &models.Task{ID: taskID}
+		can, err := task.CanDeletePermanently(s, &testuser15)
+		require.NoError(t, err)
+		require.True(t, can)
+		require.NoError(t, task.DeletePermanently(s, &testuser15))
+		_, err = s.ID(int64(36)).Cols("updated").NoAutoTime().Update(&models.Project{
+			Updated: deletedAt,
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+	}
+	tokenAt := func(at time.Time) string {
+		return `data:,"36-` + strconv.FormatInt(at.Unix(), 10) + `"`
+	}
+	fullSync := func(t *testing.T, e *echo.Echo) string {
+		t.Helper()
+		rec := caldavREPORT(t, e, "/dav/projects/36", syncCollection(""))
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		for _, r := range parseDAVResponses(t, rec) {
+			assert.NotEqual(t, taskHref, r.Href)
+		}
+		var full struct {
+			SyncToken string `xml:"sync-token"`
+		}
+		require.NoError(t, xml.Unmarshal(rec.Body.Bytes(), &full))
+		require.NotEmpty(t, full.SyncToken)
+		return full.SyncToken
+	}
+
+	t.Run("refuses tokens older than or from the second of the purge", func(t *testing.T) {
+		e := setupTestEnv(t)
+		purge(t, 40)
+		for _, token := range []string{
+			tokenAt(deletedAt.Add(-time.Second)),
+			tokenAt(deletedAt),
+		} {
+			assertDAVError(t, caldavREPORT(t, e, "/dav/projects/36", syncCollection(token)), davName("valid-sync-token"))
+		}
+	})
+
+	t.Run("accepts the token of the full resync", func(t *testing.T) {
+		e := setupTestEnv(t)
+		purge(t, 40)
+		token := fullSync(t, e)
+
+		rec := caldavREPORT(t, e, "/dav/projects/36", syncCollection(token))
+
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		assertDAVResponses(t, rec, nil)
+	})
+
+	t.Run("lists a change from the second of the purge", func(t *testing.T) {
+		e := setupTestEnv(t)
+		purge(t, 40)
+		token := fullSync(t, e)
+		s := db.NewSession()
+		_, err := s.ID(int64(41)).Cols("updated").NoAutoTime().Update(&models.Task{
+			Updated: deletedAt,
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		rec := caldavREPORT(t, e, "/dav/projects/36", syncCollection(token))
+
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		assertDAVResponses(t, rec, etagOnly("/dav/projects/36/uid-caldav-test-parent-task.ics"))
+	})
+
+	t.Run("refuses the resync token after a second purge in the same second", func(t *testing.T) {
+		e := setupTestEnv(t)
+		purge(t, 40)
+		token := fullSync(t, e)
+		purge(t, 41)
+
+		assertDAVError(t, caldavREPORT(t, e, "/dav/projects/36", syncCollection(token)), davName("valid-sync-token"))
 	})
 }

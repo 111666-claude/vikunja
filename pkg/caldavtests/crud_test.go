@@ -21,6 +21,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/models"
 
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -75,6 +79,14 @@ func TestCRUDRead(t *testing.T) {
 			"GET nonexistent task should return 404")
 	})
 
+	t.Run("GET on a non-numeric project returns 404", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		rec := caldavGET(t, e, "/dav/projects/E6948AA3-86CC-40A1-874D-3B0A02FAA781")
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+
 	t.Run("GET task without .ics suffix", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -106,9 +118,29 @@ func TestGETAndHEADTask(t *testing.T) {
 	etag := get.Header().Get("ETag")
 	assert.Regexp(t, `^"40-\d+"$`, etag)
 	assertLastModified(t, get)
-	assert.Equal(t, 1, strings.Count(get.Body.String(), "BEGIN:VTODO"))
-	assert.Contains(t, get.Body.String(), "UID:uid-caldav-test\n")
-	assert.Contains(t, get.Body.String(), "SUMMARY:Title Caldav Test\n")
+	assert.Equal(t, `BEGIN:VCALENDAR
+VERSION:2.0
+X-PUBLISHED-TTL:PT4H
+X-WR-CALNAME:
+PRODID:-//Vikunja Todo App//EN
+BEGIN:VTODO
+UID:uid-caldav-test
+DTSTAMP:20181201T011204Z
+SUMMARY:Title Caldav Test
+DESCRIPTION:Description Caldav Test
+STATUS:NEEDS-ACTION
+DUE:20230301T150000Z
+CREATED:20181201T011204Z
+PRIORITY:3
+CATEGORIES:Label #4 - visible via other task
+LAST-MODIFIED:20181201T011204Z
+BEGIN:VALARM
+TRIGGER;VALUE=DATE-TIME:20230304T150000Z
+ACTION:DISPLAY
+DESCRIPTION:Title Caldav Test
+END:VALARM
+END:VTODO
+END:VCALENDAR`, get.Body.String())
 
 	for _, h := range []string{
 		"Content-Type",
@@ -139,6 +171,7 @@ func TestGETCollection(t *testing.T) {
 	assert.Equal(t, len(project36TaskTitles), strings.Count(rec.Body.String(), "BEGIN:VTODO"))
 	assert.Contains(t, rec.Body.String(), "PRODID:-//Vikunja Todo App//EN\n")
 	assert.Contains(t, rec.Body.String(), "X-WR-CALNAME:Project 36 for Caldav tests\n")
+	assert.Regexp(t, `^"36-\d+"$`, rec.Header().Get("ETag"))
 
 	propfind := caldavPROPFIND(t, e, "/dav/projects/36", "0", PropfindDiscoveryProps)
 	require.Equal(t, 207, propfind.Code)
@@ -407,6 +440,80 @@ func TestDELETE(t *testing.T) {
 
 			assert.Equal(t, http.StatusNoContent, rec.Code, "Body:\n%s", rec.Body.String())
 			assert.Equal(t, http.StatusNotFound, caldavGET(t, e, taskHref).Code)
+		})
+	}
+}
+
+func storedTask(t *testing.T, uid string) *models.Task {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	tasks, err := models.GetTasksByUIDs(s, []string{uid}, &testuser15)
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	return tasks[0]
+}
+
+func TestPUTUpdatesTheRenderedFields(t *testing.T) {
+	e := setupTestEnv(t)
+
+	rec := caldavPUT(t, e, taskHref, NewVTodo("uid-caldav-test", "Updated title").
+		Description("Updated description").
+		Priority(9).
+		Due(time.Date(2023, 3, 5, 15, 0, 0, 0, time.UTC)).
+		Status("COMPLETED").
+		Build())
+
+	require.Equal(t, http.StatusCreated, rec.Code, "Body:\n%s", rec.Body.String())
+	task := storedTask(t, "uid-caldav-test")
+	assert.Equal(t, "Updated title", task.Title)
+	assert.Contains(t, task.Description, "Updated description")
+	assert.Equal(t, int64(1), task.Priority)
+	assert.True(t, task.Done)
+	assert.True(t, task.DueDate.Equal(time.Date(2023, 3, 5, 15, 0, 0, 0, time.UTC)), "due date %s", task.DueDate)
+}
+
+// Clients echo the resource back on every update.
+func TestPUTKeepsDTENDWhenTheBodyIsSentAgain(t *testing.T) {
+	e := setupTestEnv(t)
+	const path = "/dav/projects/36/put-dtend.ics"
+	body := NewVTodo("put-dtend", "With an end").
+		Due(time.Date(2023, 3, 4, 15, 0, 0, 0, time.UTC)).
+		DtStart(time.Date(2023, 3, 1, 9, 0, 0, 0, time.UTC)).
+		ExtraProp("DTEND:20230301T170000Z").
+		Build()
+	end := time.Date(2023, 3, 1, 17, 0, 0, 0, time.UTC)
+
+	require.Equal(t, http.StatusCreated, caldavPUT(t, e, path, body).Code)
+	assert.True(t, storedTask(t, "put-dtend").EndDate.Equal(end), "end date %s", storedTask(t, "put-dtend").EndDate)
+
+	require.Equal(t, http.StatusCreated, caldavPUT(t, e, path, body).Code)
+	assert.True(t, storedTask(t, "put-dtend").EndDate.Equal(end), "end date %s", storedTask(t, "put-dtend").EndDate)
+}
+
+func TestPUTCompletesARepeatingTask(t *testing.T) {
+	for name, body := range map[string]string{
+		"with DUE": NewVTodo("uid-caldav-test", "Title Caldav Test").Due(time.Date(2023, 3, 1, 15, 0, 0, 0, time.UTC)).Status("COMPLETED").Build(),
+		// Most clients send only STATUS:COMPLETED back.
+		"without DUE": NewVTodo("uid-caldav-test", "Title Caldav Test").Status("COMPLETED").Build(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupTestEnv(t)
+			s := db.NewSession()
+			_, err := s.ID(int64(40)).Cols("repeat_after").Update(&models.Task{RepeatAfter: 86400})
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+			s.Close()
+			before := storedTask(t, "uid-caldav-test").DueDate
+			require.False(t, before.IsZero())
+
+			rec := caldavPUT(t, e, taskHref, body)
+
+			require.Equal(t, http.StatusCreated, rec.Code, "Body:\n%s", rec.Body.String())
+			after := storedTask(t, "uid-caldav-test")
+			assert.False(t, after.Done)
+			assert.Equal(t, int64(86400), after.RepeatAfter)
+			assert.True(t, after.DueDate.After(before), "due date %s, was %s", after.DueDate, before)
 		})
 	}
 }

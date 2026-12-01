@@ -19,6 +19,7 @@ package caldavtests
 import (
 	"encoding/xml"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"sort"
 	"strconv"
@@ -358,4 +359,17 @@ func assertDAVResponses(t *testing.T, rec *httptest.ResponseRecorder, expected [
 func assertResponseStatus(t *testing.T, rec *httptest.ResponseRecorder, expectedStatus int) { //nolint:unparam
 	t.Helper()
 	assert.Equal(t, expectedStatus, rec.Code, "Response body:\n%s", rec.Body.String())
+}
+
+// assertDAVError checks for a 403 with an RFC 4918 §16 error body naming the failed precondition.
+func assertDAVError(t *testing.T, rec *httptest.ResponseRecorder, precondition xml.Name) {
+	t.Helper()
+	require.Equal(t, http.StatusForbidden, rec.Code, "Body:\n%s", rec.Body.String())
+	var body struct {
+		XMLName xml.Name  `xml:"DAV: error"`
+		Failed  []xmlNode `xml:",any"`
+	}
+	require.NoError(t, xml.Unmarshal(rec.Body.Bytes(), &body), "Body:\n%s", rec.Body.String())
+	require.Len(t, body.Failed, 1)
+	assert.Equal(t, precondition, body.Failed[0].XMLName)
 }

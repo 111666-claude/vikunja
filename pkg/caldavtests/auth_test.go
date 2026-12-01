@@ -48,6 +48,16 @@ func TestAuth(t *testing.T) {
 			"Wrong password should return 401")
 	})
 
+	t.Run("Password of a user with TOTP enabled returns 401", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		rec := caldavRequest(t, e, http.MethodGet, "/dav/projects/36", "", map[string]string{
+			"Authorization": basicAuthHeader("user10", fixturePassword),
+		})
+
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
 	t.Run("Nonexistent user returns 401", func(t *testing.T) {
 		e := setupTestEnv(t)
 
