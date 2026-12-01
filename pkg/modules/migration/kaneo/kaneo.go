@@ -31,13 +31,15 @@ type Migrator struct {
 
 func (*Migrator) Name() string { return "kaneo" }
 
-func (m *Migrator) CheckCredentials() error {
+func (m *Migrator) CheckCredentials(ctx context.Context) error {
 	c, err := newClient(m.URL, m.Token)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	// Bound each probe while allowing a full rate-limit window between attempts.
+	if c.http.Timeout == 0 || c.http.Timeout > 15*time.Second {
+		c.http.Timeout = 15 * time.Second
+	}
 	_, err = c.workspaces(ctx)
 	return err
 }

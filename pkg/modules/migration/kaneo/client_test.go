@@ -57,18 +57,18 @@ func TestKaneoCredentials(t *testing.T) {
 			})
 			for _, suffix := range []string{"", "/", "/api", "/api/"} {
 				m := Migrator{URL: srv.URL + "/prefix" + suffix, Token: "secret"}
-				require.ErrorIs(t, m.CheckCredentials(), tc.want)
+				require.ErrorIs(t, m.CheckCredentials(t.Context()), tc.want)
 			}
 		})
 	}
-	require.ErrorIs(t, (&Migrator{URL: "https://example.com"}).CheckCredentials(), ErrInvalidConfig)
-	require.ErrorIs(t, (&Migrator{Token: "secret"}).CheckCredentials(), ErrInvalidConfig)
+	require.ErrorIs(t, (&Migrator{URL: "https://example.com"}).CheckCredentials(t.Context()), ErrInvalidConfig)
+	require.ErrorIs(t, (&Migrator{Token: "secret"}).CheckCredentials(t.Context()), ErrInvalidConfig)
 }
 func TestKaneoRedirectAndBytes(t *testing.T) {
 	other := serve(t, func(http.ResponseWriter, *http.Request) { t.Error("redirect followed") })
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other.URL, http.StatusFound) })
 	m := Migrator{URL: srv.URL, Token: "secret"}
-	require.Error(t, m.CheckCredentials())
+	require.Error(t, m.CheckCredentials(t.Context()))
 	srv = serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, strings.Repeat(" ", 32)) })
 	c, err := newClient(srv.URL, "token")
 	require.NoError(t, err)
@@ -153,4 +153,26 @@ func TestKaneoEntityBudgetCountsAllArrayEntries(t *testing.T) {
 	c.entitiesLeft = 1
 	_, err := c.workspaces(t.Context())
 	require.ErrorIs(t, err, utils.ErrDoNotRetry)
+}
+
+func TestKaneoCredentialWaitEndsWithRequest(t *testing.T) {
+	hit := make(chan struct{})
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(429)
+		close(hit)
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	m := Migrator{URL: srv.URL, Token: "key"}
+	go func() { result <- m.CheckCredentials(ctx) }()
+	<-hit
+	cancel()
+	select {
+	case err := <-result:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("credential check kept waiting after cancellation")
+	}
 }

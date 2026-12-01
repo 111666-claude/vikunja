@@ -84,6 +84,9 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 		c.next = c.now().Add(time.Minute / 100)
 		resp, err := c.http.Do(req) //nolint:gosec // Uses the SSRF-safe transport.
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			if errors.Is(err, ssrf.ErrProhibitedIP) {
 				return nil, ErrHostNotAllowed
 			}
