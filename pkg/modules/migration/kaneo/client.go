@@ -60,12 +60,7 @@ func newClient(rawURL, token string) (*client, error) {
 	u.Path = strings.TrimRight(strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/api"), "/") + "/api"
 	u.RawPath = ""
 	hc := utils.NewSSRFSafeHTTPClient()
-	hc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if !strings.EqualFold(r.URL.Host, u.Host) || r.URL.Scheme != u.Scheme || len(via) >= 10 {
-			return migration.ErrRedirectRefused
-		}
-		return nil
-	}
+	hc.CheckRedirect = migration.RedirectPolicy(u)
 	return &client{now: time.Now, sleep: sleepContext, baseURL: u.String(), token: token, http: hc, bytesLeft: 128 << 20, entitiesLeft: 50000}, nil
 }
 
@@ -89,6 +84,9 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 			}
 			if errors.Is(err, ssrf.ErrProhibitedIP) {
 				return nil, ErrHostNotAllowed
+			}
+			if errors.Is(err, migration.ErrRedirectRefused) {
+				return nil, ErrNoKaneo
 			}
 			return nil, ErrUnreachable
 		}

@@ -65,12 +65,15 @@ func TestKaneoCredentials(t *testing.T) {
 	require.ErrorIs(t, (&Migrator{URL: "https://example.com"}).CheckCredentials(t.Context()), ErrInvalidConfig)
 	require.ErrorIs(t, (&Migrator{Token: "secret"}).CheckCredentials(t.Context()), ErrInvalidConfig)
 }
-func TestKaneoRedirectAndBytes(t *testing.T) {
+func TestKaneoRefusesCrossHostRedirect(t *testing.T) {
 	other := serve(t, func(http.ResponseWriter, *http.Request) { t.Error("redirect followed") })
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other.URL, http.StatusFound) })
 	m := Migrator{URL: srv.URL, Token: "secret"}
-	require.Error(t, m.CheckCredentials(t.Context()))
-	srv = serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, strings.Repeat(" ", 32)) })
+	require.ErrorIs(t, m.CheckCredentials(t.Context()), ErrNoKaneo)
+}
+
+func TestKaneoResponseByteBudget(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, strings.Repeat(" ", 32)) })
 	c, err := newClient(srv.URL, "token")
 	require.NoError(t, err)
 	c.bytesLeft = 10
