@@ -19,15 +19,12 @@ package kaneo
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/url"
 	"regexp"
 	"strings"
 
-	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/migration"
 	"code.vikunja.io/api/pkg/notifications"
@@ -37,35 +34,14 @@ import (
 	"golang.org/x/net/html"
 )
 
-var maxAssetBytes int64 = 64 << 20
-
-func (c *client) download(id string) (*files.File, error) {
-	remaining := maxAssetBytes - c.assetBytes
-	if remaining <= 0 {
-		return nil, &migration.ErrImportBudgetExceeded{Exceeded: "attachment bytes"}
-	}
+func (c *client) download(spool *migration.SpooledFiles, id string) (*models.TaskAttachment, error) {
 	resp, err := c.request(context.Background(), "/asset/"+id)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	limit := min(remaining, migration.MaxDownloadSize())
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	c.assetBytes += int64(len(data))
-	if c.assetBytes > maxAssetBytes {
-		return nil, &migration.ErrImportBudgetExceeded{Exceeded: "attachment bytes"}
-	}
-	if int64(len(data)) > limit {
-		return nil, files.ErrFileIsTooLarge{Size: uint64(len(data))}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(data) == 0 {
-		return nil, errors.New("empty attachment")
-	}
 	_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
-	return &files.File{Name: params["filename"], Mime: resp.Header.Get("Content-Type"), Size: uint64(len(data)), FileContent: data}, nil
+	return spool.Spool(resp.Body, params["filename"], resp.Header.Get("Content-Type"))
 }
 
 type taskAssets struct {
@@ -166,31 +142,31 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 	if err = a.c.count(1); err != nil {
 		return "", err
 	}
-	file, known := a.c.assets[id]
+	attachment, known := a.c.assets[id]
 	if !known {
-		file, err = a.c.client.download(id)
-		var budgetErr *migration.ErrImportBudgetExceeded
-		if errors.As(err, &budgetErr) {
+		attachment, err = a.c.client.download(a.c.spool, id)
+		// Skipping would drop every attachment on a full or unwritable disk.
+		if migration.IsErrSpoolFailed(err) {
 			return "", err
 		}
 		if err == nil {
+			file := attachment.File
 			file.Name = utils.TruncateUTF8(cmp.Or(file.Name, e.name, id), 255)
 			if file.Mime == "" || file.Mime == "application/octet-stream" {
 				file.Mime = cmp.Or(e.mime, file.Mime)
 			}
 		}
-		a.c.assets[id] = file
+		a.c.assets[id] = attachment
 	}
-	if file == nil {
+	if attachment == nil {
 		return "Could not import attachment: " + notifications.EscapeMarkdown(cmp.Or(e.name, id)), nil
 	}
 	if !a.attached[id] {
-		a.c.attachmentBytes += int64(len(file.FileContent))
-		if a.c.attachmentBytes > maxAssetBytes {
-			return "", &migration.ErrImportBudgetExceeded{Exceeded: "attachment bytes"}
+		if known {
+			attachment = a.c.spool.Share(attachment)
 		}
-		a.task.Attachments = append(a.task.Attachments, &models.TaskAttachment{File: file})
+		a.task.Attachments = append(a.task.Attachments, attachment)
 		a.attached[id] = true
 	}
-	return "[" + notifications.EscapeMarkdown(file.Name) + "](#attachments-body)", nil
+	return "[" + notifications.EscapeMarkdown(attachment.File.Name) + "](#attachments-body)", nil
 }

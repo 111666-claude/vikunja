@@ -23,7 +23,6 @@ import (
 	"slices"
 	"strings"
 
-	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/migration"
 	"code.vikunja.io/api/pkg/notifications"
@@ -35,12 +34,12 @@ var priorities = map[string]int64{"low": 1, "medium": 2, "high": 3, "urgent": 4}
 var relationKinds = map[string]models.RelationKind{"subtask": models.RelationKindSubtask, "blocks": models.RelationKindBlocking, "related": models.RelationKindRelated}
 
 type converter struct {
-	client          *client
-	assets          map[string]*files.File
-	attachmentBytes int64
-	projects        []*models.ProjectWithTasksAndBuckets
-	tasks           map[string]*models.TaskWithComments
-	items           int64
+	client   *client
+	spool    *migration.SpooledFiles
+	assets   map[string]*models.TaskAttachment
+	projects []*models.ProjectWithTasksAndBuckets
+	tasks    map[string]*models.TaskWithComments
+	items    int64
 }
 
 func (c *converter) count(n int) error {
@@ -48,8 +47,8 @@ func (c *converter) count(n int) error {
 	return migration.CheckItemCount(c.items)
 }
 
-func convert(workspaces []workspace, kc *client) ([]*models.ProjectWithTasksAndBuckets, error) {
-	c := converter{client: kc, assets: map[string]*files.File{}, tasks: map[string]*models.TaskWithComments{}}
+func convert(workspaces []workspace, kc *client, spool *migration.SpooledFiles) ([]*models.ProjectWithTasksAndBuckets, error) {
+	c := converter{client: kc, spool: spool, assets: map[string]*models.TaskAttachment{}, tasks: map[string]*models.TaskWithComments{}}
 	for _, ws := range workspaces {
 		parent, err := c.newProject(ws.Name, ws.Description)
 		if err != nil {

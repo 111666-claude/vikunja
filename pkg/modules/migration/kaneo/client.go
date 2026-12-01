@@ -61,7 +61,6 @@ type client struct {
 	assetPath      string
 	http           *http.Client
 	budget         *migration.ImportBudget
-	assetBytes     int64
 }
 
 func newClient(rawURL, token string) (*client, error) {

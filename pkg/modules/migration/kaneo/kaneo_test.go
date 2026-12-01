@@ -17,9 +17,11 @@
 package kaneo
 
 import (
+	"io"
 	"testing"
 
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 	"github.com/stretchr/testify/require"
@@ -32,11 +34,19 @@ func TestKaneoMigrate(t *testing.T) {
 	db.AssertExists(t, "projects", map[string]any{"title": "Archive", "is_archived": true}, false)
 	db.AssertExists(t, "tasks", map[string]any{"title": "weekly 1", "done": true}, false)
 	db.AssertExists(t, "task_comments", map[string]any{"comment": "<p><em>Original author: Alice</em></p>\n<p>A <strong>markdown</strong> comment</p>"}, false)
-	db.AssertExists(t, "files", map[string]any{"name": "fixture.pdf", "created_by_id": 1}, false)
 	s := db.NewSession()
 	defer s.Close()
+	stored := &files.File{}
+	found, err := s.Where("name = ? AND created_by_id = ?", "fixture.pdf", 1).Get(stored)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NoError(t, stored.LoadFileByID())
+	t.Cleanup(func() { _ = stored.File.Close() })
+	content, err := io.ReadAll(stored.File)
+	require.NoError(t, err)
+	require.Equal(t, "%PDF-document", string(content))
 	var project models.Project
-	found, err := s.Where("title = ?", "Website").Get(&project)
+	found, err = s.Where("title = ?", "Website").Get(&project)
 	require.NoError(t, err)
 	require.True(t, found)
 	var view models.ProjectView

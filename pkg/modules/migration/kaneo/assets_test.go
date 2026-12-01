@@ -18,13 +18,33 @@ package kaneo
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"testing"
 
+	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/migration"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func testSpool(t *testing.T) *migration.SpooledFiles {
+	t.Helper()
+	spool, err := migration.NewSpooledFiles()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = spool.Close() })
+	return spool
+}
+
+func spooledContent(t *testing.T, spool *migration.SpooledFiles, attachment *models.TaskAttachment) string {
+	t.Helper()
+	file, _, err := spool.OpenAttachment(attachment)
+	require.NoError(t, err)
+	defer file.Close()
+	content, err := io.ReadAll(file)
+	require.NoError(t, err)
+	return string(content)
+}
 
 func TestKaneoAssets(t *testing.T) {
 	calls := map[string]int{}
@@ -52,7 +72,8 @@ func TestKaneoAssets(t *testing.T) {
 	doc := `<kaneo-attachment filename="notes.pdf" url="https://other.invalid/api/asset/doc" mime-type="application/pdf" size="200000" />`
 	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n![private](/api/asset/denied)\n\n`![sample](/api/asset/in-code)`"
 	in := &task{ID: "a", Title: "Post", Description: md, Comments: []comment{{Content: image + "\n\n" + doc}}}
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
+	spool := testSpool(t)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool)
 	require.NoError(t, err)
 	result := ps[1].Tasks[0]
 	require.Len(t, result.Attachments, 2)
@@ -65,16 +86,7 @@ func TestKaneoAssets(t *testing.T) {
 	require.Contains(t, result.Description, "Could not import attachment: lost")
 	require.Contains(t, result.Description, "Could not import attachment: private")
 	require.Equal(t, "application/pdf", result.Attachments[1].File.Mime)
-	require.Equal(t, []byte("%PDF-document"), result.Attachments[1].File.FileContent)
-}
-
-func TestKaneoAssetBudget(t *testing.T) {
-	c := testClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "more than five bytes") }))
-	c.assetBytes = maxAssetBytes - 5
-	in := &task{ID: "a", Title: "Post", Description: "![file](/api/asset/pic)"}
-	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
-	var budgetErr *migration.ErrImportBudgetExceeded
-	require.ErrorAs(t, err, &budgetErr)
+	require.Equal(t, "%PDF-document", spooledContent(t, spool, result.Attachments[1]))
 }
 
 func TestKaneoAssetsSubpath(t *testing.T) {
@@ -85,27 +97,29 @@ func TestKaneoAssetsSubpath(t *testing.T) {
 	c, err := newClient(srv.URL+"/kaneo", "key")
 	require.NoError(t, err)
 	in := &task{ID: "a", Title: "Post", Description: "![shot](https://kaneo.example/kaneo/api/asset/pic)"}
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
+	spool := testSpool(t)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool)
 	require.NoError(t, err)
 	require.Len(t, ps[1].Tasks[0].Attachments, 1)
-	require.Equal(t, []byte("image"), ps[1].Tasks[0].Attachments[0].File.FileContent)
+	require.Equal(t, "image", spooledContent(t, spool, ps[1].Tasks[0].Attachments[0]))
 }
 
-func TestKaneoAttachedBytesBudget(t *testing.T) {
+func TestKaneoSharedAsset(t *testing.T) {
 	calls := 0
 	c := testClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls++
-		fmt.Fprint(w, "six b!")
+		fmt.Fprint(w, "image")
 	}))
-	old := maxAssetBytes
-	maxAssetBytes = 10
-	t.Cleanup(func() { maxAssetBytes = old })
 	var tasks []*task
 	for _, id := range []string{"a", "b"} {
 		tasks = append(tasks, &task{ID: id, Title: id, Description: "![file](/api/asset/pic)"})
 	}
-	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c)
-	var budgetErr *migration.ErrImportBudgetExceeded
-	require.ErrorAs(t, err, &budgetErr)
+	spool := testSpool(t)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, spool)
+	require.NoError(t, err)
 	require.Equal(t, 1, calls)
+	for _, task := range ps[1].Tasks {
+		require.Len(t, task.Attachments, 1)
+		require.Equal(t, "image", spooledContent(t, spool, task.Attachments[0]))
+	}
 }
