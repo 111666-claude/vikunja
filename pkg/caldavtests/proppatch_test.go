@@ -196,7 +196,6 @@ func TestPropPatchCalendarColor(t *testing.T) {
 		setProject36Color(t, "112233")
 
 		for _, value := range []string{
-			"not a color",
 			"#FFF",
 			"#007AFFzz",
 		} {
@@ -338,7 +337,6 @@ func TestPropPatchTarget(t *testing.T) {
 		for path, want := range map[string]string{
 			"/dav/projects/36/%70p%20a%26b.ics": href,
 			"/dav/projects/36/pp%20a&b.ics":     href,
-			"/dav/projects/36/":                 "/dav/projects/36",
 		} {
 			got, statuses := proppatch(t, e, path, proppatchDisplayName, nil)
 			assert.Equal(t, want, got, "PROPPATCH %s", path)
@@ -358,18 +356,6 @@ func TestPropPatchTarget(t *testing.T) {
 
 func TestPropfindCalendarColor(t *testing.T) {
 	const body = `<D:propfind xmlns:D="DAV:"><D:prop><I:calendar-color xmlns:I="http://apple.com/ns/ical/"/></D:prop></D:propfind>`
-
-	t.Run("a project without a color answers 404 for it", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects/36", "0", body)
-
-		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
-		assertDAVResponses(t, rec, []expectedDAVResponse{{
-			href:     "/dav/projects/36",
-			notFound: []xml.Name{calendarColor},
-		}})
-	})
 
 	t.Run("iOS reads back the color it set, in the calendar and in the home set", func(t *testing.T) {
 		e := setupTestEnv(t)

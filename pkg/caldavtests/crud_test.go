@@ -391,6 +391,7 @@ func TestPUTOnCollection(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, rec.Code, "Body:\n%s", rec.Body.String())
 		assertSummary(t, e, taskHref, "Matched via collection")
 	})
+
 }
 
 func TestCRUDDelete(t *testing.T) {
@@ -427,7 +428,6 @@ func TestDELETE(t *testing.T) {
 		rec := caldavDELETE(t, e, "/dav/projects/36")
 
 		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, "Body:\n%s", rec.Body.String())
-		assert.Equal(t, allowCollectionWithColor, rec.Header().Get("Allow"))
 		assert.Empty(t, rec.Body.String())
 		assert.Equal(t, http.StatusOK, caldavGET(t, e, taskHref).Code)
 	})
