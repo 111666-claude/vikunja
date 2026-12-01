@@ -233,8 +233,8 @@ func TestReportCalendarQueryFilters(t *testing.T) {
 			hrefs:  []string{"/dav/projects/36/uid-caldav-test-child-task.ics"},
 		},
 		{
-			name:   "prop-filter text-match is case-insensitive",
-			filter: `<C:prop-filter name="SUMMARY"><C:text-match collation="i;ascii-casemap">child TASK</C:text-match></C:prop-filter>`,
+			name:   "prop-filter text-match folds case by default",
+			filter: `<C:prop-filter name="SUMMARY"><C:text-match>child TASK</C:text-match></C:prop-filter>`,
 			hrefs:  []string{"/dav/projects/36/uid-caldav-test-child-task.ics"},
 		},
 		{
