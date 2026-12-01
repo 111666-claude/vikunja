@@ -95,7 +95,6 @@ func TestPropfindCalendarHome(t *testing.T) {
 	t.Run("User only sees projects they have access to", func(t *testing.T) {
 		e := setupTestEnv(t)
 
-		// testuser1 should NOT see testuser15's projects (36, 38)
 		rec := caldavRequest(t, e, "PROPFIND", "/dav/projects", PropfindCalendarCollectionProperties, map[string]string{
 			"Depth":         "1",
 			"Authorization": basicAuthHeader(testuser1.Username, fixturePassword),
@@ -104,7 +103,6 @@ func TestPropfindCalendarHome(t *testing.T) {
 		assertResponseStatus(t, rec, 207)
 
 		body := rec.Body.String()
-		// user1 should not see project 36 or 38 (owned by user15)
 		assert.NotContains(t, body, "Project 36 for Caldav tests",
 			"user1 should not see user15's project 36")
 		assert.NotContains(t, body, "Project 38 for Caldav tests",

@@ -59,7 +59,6 @@ func TestClientDAVx5Flow(t *testing.T) {
 			require.Equal(t, 207, caldavPROPFIND(t, e, step.path, step.depth, step.body).Code, step.path)
 		}
 
-		// Full sync: calendar-query to get all task ETags
 		rec := caldavREPORT(t, e, "/dav/projects/36", ReportCalendarQuery)
 		assertResponseStatus(t, rec, 207)
 		ms := parseMultistatus(t, rec)
