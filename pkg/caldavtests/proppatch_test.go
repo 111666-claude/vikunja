@@ -403,9 +403,9 @@ func TestPropPatchTarget(t *testing.T) {
 		require.Equal(t, http.StatusCreated, caldavPUT(t, e, href, NewVTodo("pp a&b", "Reserved").Build()).Code)
 
 		for path, want := range map[string]string{
-			href:                href,
-			taskHref:            taskHref,
-			"/dav/projects/36/": "/dav/projects/36",
+			"/dav/projects/36/%70p%20a%26b.ics": href,
+			"/dav/projects/36/pp%20a&b.ics":     href,
+			"/dav/projects/36/":                 "/dav/projects/36",
 		} {
 			got, statuses := proppatch(t, e, path, proppatchDisplayName, nil)
 			assert.Equal(t, want, got, "PROPPATCH %s", path)
