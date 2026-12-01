@@ -49,6 +49,15 @@ func serveOptions[T target](c *echo.Context, u *user.User, t T) error {
 	return c.NoContent(http.StatusOK)
 }
 
+func methodNotAllowed[T target](c *echo.Context, u *user.User, t T) error {
+	allow, err := allowed(u, t)
+	if err != nil {
+		return writeError(c, err)
+	}
+	c.Response().Header().Set("Allow", allow)
+	return c.NoContent(http.StatusMethodNotAllowed)
+}
+
 func allowed(u *user.User, t target) (string, error) {
 	switch t := t.(type) {
 	case entryTarget, principalTarget:
