@@ -53,7 +53,7 @@ func (m *Migrator) Migrate(u *user.User) error {
 	if err != nil {
 		return err
 	}
-	projects, err := convert(ws, c.download)
+	projects, err := convert(ws, c)
 	if err != nil {
 		return err
 	}

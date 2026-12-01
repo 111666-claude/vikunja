@@ -51,7 +51,7 @@ func TestKaneoAssets(t *testing.T) {
 	doc := `<kaneo-attachment filename="notes.pdf" url="https://other.invalid/api/asset/doc" mime-type="application/pdf" size="200000" />`
 	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n![private](/api/asset/denied)\n\n`![sample](/api/asset/in-code)`"
 	in := &task{ID: "a", Title: "Post", Description: md, Comments: []comment{{Content: image + "\n\n" + doc}}}
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c.download)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
 	require.NoError(t, err)
 	result := ps[1].Tasks[0]
 	require.Len(t, result.Attachments, 2)
@@ -71,6 +71,20 @@ func TestKaneoAssetBudget(t *testing.T) {
 	c := testClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "more than five bytes") }))
 	c.assetBytes = maxAssetBytes - 5
 	in := &task{ID: "a", Title: "Post", Description: "![file](/api/asset/pic)"}
-	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c.download)
+	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
 	require.ErrorIs(t, err, errBudget)
+}
+
+func TestKaneoAssetsSubpath(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/kaneo/api/asset/pic", r.URL.Path)
+		fmt.Fprint(w, "image")
+	})
+	c, err := newClient(srv.URL+"/kaneo", "key")
+	require.NoError(t, err)
+	in := &task{ID: "a", Title: "Post", Description: "![shot](https://kaneo.example/kaneo/api/asset/pic)"}
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
+	require.NoError(t, err)
+	require.Len(t, ps[1].Tasks[0].Attachments, 1)
+	require.Equal(t, []byte("image"), ps[1].Tasks[0].Attachments[0].File.FileContent)
 }

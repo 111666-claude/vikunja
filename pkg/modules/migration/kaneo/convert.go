@@ -35,7 +35,7 @@ var priorities = map[string]int64{"low": 1, "medium": 2, "high": 3, "urgent": 4}
 var relationKinds = map[string]models.RelationKind{"subtask": models.RelationKindSubtask, "blocks": models.RelationKindBlocking, "related": models.RelationKindRelated}
 
 type converter struct {
-	download        func(string) (*files.File, error)
+	client          *client
 	assets          map[string]*files.File
 	attachmentBytes int64
 	projects        []*models.ProjectWithTasksAndBuckets
@@ -48,8 +48,8 @@ func (c *converter) count(n int) error {
 	return migration.CheckItemCount(c.items)
 }
 
-func convert(workspaces []workspace, download func(string) (*files.File, error)) ([]*models.ProjectWithTasksAndBuckets, error) {
-	c := converter{download: download, assets: map[string]*files.File{}, tasks: map[string]*models.TaskWithComments{}}
+func convert(workspaces []workspace, kc *client) ([]*models.ProjectWithTasksAndBuckets, error) {
+	c := converter{client: kc, assets: map[string]*files.File{}, tasks: map[string]*models.TaskWithComments{}}
 	for _, ws := range workspaces {
 		parent, err := c.newProject(ws.Name, ws.Description)
 		if err != nil {

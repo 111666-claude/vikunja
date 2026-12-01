@@ -156,7 +156,7 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 	if err != nil || (u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
 		return "", nil //nolint:nilerr // Leave other URLs in the source Markdown.
 	}
-	id, ok := strings.CutPrefix(u.Path, "/api/asset/")
+	id, ok := strings.CutPrefix(u.Path, a.c.client.assetPath)
 	if !ok || !validID.MatchString(id) {
 		if e.mime != "" && u.Host != "" {
 			return fmt.Sprintf("[%s](<%s>)", notifications.EscapeMarkdown(e.name), notifications.EscapeMarkdown(u.String())), nil
@@ -168,7 +168,7 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 	}
 	file, known := a.c.assets[id]
 	if !known {
-		file, err = a.c.download(id)
+		file, err = a.c.client.download(id)
 		if errors.Is(err, errBudget) {
 			return "", err
 		}

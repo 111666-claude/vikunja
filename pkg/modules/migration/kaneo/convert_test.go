@@ -30,7 +30,7 @@ func TestKaneoConvert(t *testing.T) {
 	require.NoError(t, err)
 	archive := ws[0].Projects[1].Tasks[0]
 	ws[0].Projects[0].Relations = append(ws[0].Projects[0].Relations, relation{SourceTaskID: "akxxe136l5wlzsd9cdyow77h", TargetTaskID: archive.ID, RelationType: "related"})
-	ps, err := convert(ws, c.download)
+	ps, err := convert(ws, c)
 	require.NoError(t, err)
 	require.Len(t, ps, 4)
 	require.Equal(t, "Studio", ps[3].Title)
@@ -76,6 +76,6 @@ func TestKaneoConvert(t *testing.T) {
 	old := config.MigrationMaxItems.GetInt64()
 	t.Cleanup(func() { config.MigrationMaxItems.Set(old) })
 	config.MigrationMaxItems.Set(3)
-	_, err = convert(ws, c.download)
+	_, err = convert(ws, c)
 	require.Error(t, err)
 }

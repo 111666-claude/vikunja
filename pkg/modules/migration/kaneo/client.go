@@ -40,6 +40,7 @@ type client struct {
 	sleep                   func(context.Context, time.Duration) error
 	next                    time.Time
 	baseURL, token          string
+	assetPath               string
 	http                    *http.Client
 	bytesLeft, entitiesLeft int64
 	assetBytes              int64
@@ -61,7 +62,7 @@ func newClient(rawURL, token string) (*client, error) {
 	u.RawPath = ""
 	hc := utils.NewSSRFSafeHTTPClient()
 	hc.CheckRedirect = migration.RedirectPolicy(u)
-	return &client{now: time.Now, sleep: sleepContext, baseURL: u.String(), token: token, http: hc, bytesLeft: 128 << 20, entitiesLeft: 50000}, nil
+	return &client{now: time.Now, sleep: sleepContext, baseURL: u.String(), assetPath: u.Path + "/asset/", token: token, http: hc, bytesLeft: 128 << 20, entitiesLeft: 50000}, nil
 }
 
 func (c *client) request(ctx context.Context, path string) (*http.Response, error) {
