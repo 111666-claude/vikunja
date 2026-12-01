@@ -35,6 +35,12 @@ func serve(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
+	// A later test's server may reuse the port and so the limiter key.
+	t.Cleanup(func() {
+		kaneoLimits.Lock()
+		defer kaneoLimits.Unlock()
+		clear(kaneoLimits.m)
+	})
 	return srv
 }
 func TestKaneoCredentials(t *testing.T) {
@@ -114,6 +120,34 @@ func TestKaneoRateLimits(t *testing.T) {
 			require.Equal(t, []time.Duration{tc.want}, waits)
 		})
 	}
+}
+
+func TestKaneoRetryAfterHoldsSharedKey(t *testing.T) {
+	calls := 0
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, "[]")
+	})
+	now := time.Unix(1000, 0)
+	throttled, err := newClient(srv.URL, "key")
+	require.NoError(t, err)
+	throttled.now = func() time.Time { return now }
+	throttled.sleep = func(context.Context, time.Duration) error { return context.Canceled }
+	_, err = throttled.workspaces(t.Context())
+	require.ErrorIs(t, err, context.Canceled)
+
+	other := testClient(t, srv)
+	other.now = func() time.Time { return now }
+	var waits []time.Duration
+	other.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
+	_, err = other.workspaces(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []time.Duration{7 * time.Second}, waits)
 }
 
 func TestKaneoPersistentRateLimitFails(t *testing.T) {

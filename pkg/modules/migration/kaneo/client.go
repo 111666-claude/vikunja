@@ -115,9 +115,7 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 				return nil, migration.NewErrUpstreamRequestFailed("kaneo", http.StatusTooManyRequests, "")
 			}
 			log.Debugf("[Kaneo Migration] Rate limit reached, waiting %s", delay)
-			if err := c.sleep(ctx, delay); err != nil {
-				return nil, err
-			}
+			c.block(delay)
 			continue
 		}
 		c.touch()
@@ -165,6 +163,16 @@ func (c *client) wait(ctx context.Context) error {
 		if err := c.sleep(ctx, d); err != nil {
 			return err
 		}
+	}
+}
+
+// block makes every client of this key wait out Kaneo's Retry-After.
+func (c *client) block(d time.Duration) {
+	kaneoLimits.Lock()
+	defer kaneoLimits.Unlock()
+	kaneoLimits.m[c.limitKey] = &keyWindow{
+		count: kaneoLimit,
+		last:  c.now().Add(d - kaneoWindow),
 	}
 }
 

@@ -92,7 +92,9 @@ func testClient(t *testing.T, srv *httptest.Server) *client {
 	t.Helper()
 	c, err := newClient(srv.URL, "key")
 	require.NoError(t, err)
-	c.sleep = func(context.Context, time.Duration) error { return nil }
+	now := time.Unix(1000, 0)
+	c.now = func() time.Time { return now }
+	c.sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
 	return c
 }
 
