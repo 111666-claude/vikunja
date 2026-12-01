@@ -75,7 +75,7 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 		return nil, err
 	}
 	req.Header.Set("X-Api-Key", c.token)
-	for failures := 0; ; {
+	for failures, throttled := 0, 0; ; {
 		if d := c.next.Sub(c.now()); d > 0 {
 			if err := c.sleep(ctx, d); err != nil {
 				return nil, err
@@ -93,7 +93,14 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 			return nil, ErrUnreachable
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("X-RateLimit-Remaining") == "0" {
-			delay := rateDelay(resp.Header, c.now())
+			delay, ok := rateDelay(resp.Header, c.now())
+			if resp.StatusCode == http.StatusTooManyRequests {
+				throttled++
+				if !ok || throttled > 5 {
+					resp.Body.Close()
+					return nil, migration.NewErrUpstreamRequestFailed("kaneo", http.StatusTooManyRequests, "")
+				}
+			}
 			log.Debugf("[Kaneo Migration] Rate limit reached, waiting %s", delay)
 			c.next = c.now().Add(delay)
 		}
@@ -129,17 +136,17 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func rateDelay(h http.Header, now time.Time) time.Duration {
+func rateDelay(h http.Header, now time.Time) (delay time.Duration, fromHeader bool) {
 	if n, err := strconv.ParseInt(h.Get("Retry-After"), 10, 64); err == nil && n > 0 {
-		return time.Duration(min(n, int64(60))) * time.Second
+		return time.Duration(min(n, int64(60))) * time.Second, true
 	}
 	if date, err := http.ParseTime(h.Get("Retry-After")); err == nil && date.After(now) {
-		return min(date.Sub(now), time.Minute)
+		return min(date.Sub(now), time.Minute), true
 	}
 	if n, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil && n > now.Unix() {
-		return min(time.Unix(n, 0).Sub(now), time.Minute)
+		return min(time.Unix(n, 0).Sub(now), time.Minute), true
 	}
-	return time.Minute
+	return time.Minute, false
 }
 
 func (c *client) get(ctx context.Context, path string, out any) error {

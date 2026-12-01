@@ -87,13 +87,14 @@ func TestKaneoRateLimits(t *testing.T) {
 	}{
 		{"retry after", http.Header{"Retry-After": {"7"}}, 7 * time.Second},
 		{"reset", http.Header{"X-Ratelimit-Reset": {"1011"}}, 11 * time.Second},
-		{"missing", nil, time.Minute}, {"clamp", http.Header{"Retry-After": {"31536000"}}, time.Minute},
+		{"missing", nil, 0},
+		{"clamp", http.Header{"Retry-After": {"31536000"}}, time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tries := 0
 			srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 				tries++
-				if tries <= 8 {
+				if tries == 1 {
 					for k := range tc.headers {
 						w.Header().Set(k, tc.headers.Get(k))
 					}
@@ -109,11 +110,31 @@ func TestKaneoRateLimits(t *testing.T) {
 			var waits []time.Duration
 			c.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
 			_, err = c.workspaces(t.Context())
+			if tc.want == 0 {
+				var upstream *migration.ErrUpstreamRequestFailed
+				require.ErrorAs(t, err, &upstream)
+				require.Equal(t, http.StatusTooManyRequests, upstream.StatusCode)
+				require.Empty(t, waits)
+				return
+			}
 			require.NoError(t, err)
-			require.Len(t, waits, 8)
-			require.Equal(t, tc.want, waits[0])
+			require.Equal(t, []time.Duration{tc.want}, waits)
 		})
 	}
+}
+
+func TestKaneoPersistentRateLimitFails(t *testing.T) {
+	calls := 0
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	_, err := testClient(t, srv).workspaces(t.Context())
+	var upstream *migration.ErrUpstreamRequestFailed
+	require.ErrorAs(t, err, &upstream)
+	require.Equal(t, http.StatusTooManyRequests, upstream.StatusCode)
+	require.Equal(t, 6, calls)
 }
 func TestKaneoPacingAndRetries(t *testing.T) {
 	status := 200
