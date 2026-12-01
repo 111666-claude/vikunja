@@ -164,7 +164,7 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 		// Every task gets its own stored copy, even of a shared download.
 		size := int64(attachment.File.Size) //nolint:gosec // bounded by files.maxsize
 		if size > a.c.storage {
-			return "", &migration.ErrImportBudgetExceeded{Exceeded: "storage quota (migration.vikunjafile.maxuserstorage)"}
+			return "", &migration.ErrImportBudgetExceeded{Exceeded: "storage quota (migration.maxuserstorage)"}
 		}
 		a.c.storage -= size
 		if known {
