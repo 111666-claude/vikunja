@@ -91,8 +91,7 @@ type propPatchResult struct {
 	status int
 }
 
-// Only a project collection's calendar-color is settable; every other property
-// gets sabre/dav's 403 "polite refusal": clients abort on a 501.
+// Only a project's calendar-color is settable; anything else gets sabre/dav's 403 "polite refusal", as clients abort on a 501.
 func propPatchCollection(c *echo.Context, u *user.User, t collectionTarget) error {
 	body, err := readBody(c, u, t, maxPropRequestBodySize)
 	if err != nil {

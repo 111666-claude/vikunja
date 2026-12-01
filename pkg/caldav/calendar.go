@@ -35,7 +35,7 @@ type Calendar interface {
 	CanCreate(s *xorm.Session, a web.Auth) (bool, error)
 	// CanWrite tells whether object writes can succeed at all; the task's own project decides the rest.
 	CanWrite(s *xorm.Session, a web.Auth) (bool, error)
-	// CanUpdate tells whether its own properties, its colour, can be changed.
+	// CanUpdate covers the calendar's own properties, i.e. its colour.
 	CanUpdate(s *xorm.Session, a web.Auth) (bool, error)
 	// TasksByUIDs is the only membership check (GHSA-48ch-p4gq-x46x).
 	TasksByUIDs(s *xorm.Session, a web.Auth, uids []string) ([]*models.Task, error)
