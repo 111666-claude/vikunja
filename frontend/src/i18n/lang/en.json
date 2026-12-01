@@ -1776,7 +1776,6 @@
     "14303": "The URL did not return a Kaneo workspace list.",
     "14304": "The Kaneo instance resolves to a private or local address blocked by Vikunja's outgoing request settings.",
     "14305": "Vikunja could not reach the Kaneo instance.",
-    "14306": "The Kaneo import exceeded its resource budget.",
     "15002": "This account at the identity provider is already linked to another Vikunja account.",
     "15003": "You already linked an account of this provider. Unlink it first.",
     "15004": "This linked account does not exist."

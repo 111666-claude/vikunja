@@ -17,7 +17,6 @@
 package kaneo
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,14 +35,14 @@ import (
 )
 
 type client struct {
-	now                     func() time.Time
-	sleep                   func(context.Context, time.Duration) error
-	next                    time.Time
-	baseURL, token          string
-	assetPath               string
-	http                    *http.Client
-	bytesLeft, entitiesLeft int64
-	assetBytes              int64
+	now            func() time.Time
+	sleep          func(context.Context, time.Duration) error
+	next           time.Time
+	baseURL, token string
+	assetPath      string
+	http           *http.Client
+	budget         *migration.ImportBudget
+	assetBytes     int64
 }
 
 func newClient(rawURL, token string) (*client, error) {
@@ -62,7 +61,7 @@ func newClient(rawURL, token string) (*client, error) {
 	u.RawPath = ""
 	hc := utils.NewSSRFSafeHTTPClient()
 	hc.CheckRedirect = migration.RedirectPolicy(u)
-	return &client{now: time.Now, sleep: sleepContext, baseURL: u.String(), assetPath: u.Path + "/asset/", token: token, http: hc, bytesLeft: 128 << 20, entitiesLeft: 50000}, nil
+	return &client{now: time.Now, sleep: sleepContext, baseURL: u.String(), assetPath: u.Path + "/asset/", token: token, http: hc, budget: migration.NewImportBudget(4<<20, 128<<20, 50000)}, nil
 }
 
 func (c *client) request(ctx context.Context, path string) (*http.Response, error) {
@@ -154,43 +153,7 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	limit := min(int64(4<<20), c.bytesLeft)
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	c.bytesLeft -= int64(len(raw))
-	if int64(len(raw)) > limit {
-		return budgetExceeded("response bytes")
-	}
-	if err != nil {
-		return err
-	}
-
-	// Each array entry allocates a slice element, including null entries.
-	var containers []json.Delim
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		d, _ := tok.(json.Delim)
-		if d == '}' || d == ']' {
-			containers = containers[:len(containers)-1]
-			continue
-		}
-		if d == '{' || (len(containers) > 0 && containers[len(containers)-1] == '[') {
-			c.entitiesLeft--
-			if c.entitiesLeft < 0 {
-				return budgetExceeded("entities")
-			}
-		}
-		if d == '{' || d == '[' {
-			containers = append(containers, d)
-		}
-	}
-	return json.Unmarshal(raw, out)
+	return c.budget.Decode(resp.Body, out)
 }
 
 func (c *client) workspaces(ctx context.Context) ([]workspace, error) {

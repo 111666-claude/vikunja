@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"testing"
 
+	"code.vikunja.io/api/pkg/modules/migration"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -72,7 +73,8 @@ func TestKaneoAssetBudget(t *testing.T) {
 	c.assetBytes = maxAssetBytes - 5
 	in := &task{ID: "a", Title: "Post", Description: "![file](/api/asset/pic)"}
 	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c)
-	require.ErrorIs(t, err, errBudget)
+	var budgetErr *migration.ErrImportBudgetExceeded
+	require.ErrorAs(t, err, &budgetErr)
 }
 
 func TestKaneoAssetsSubpath(t *testing.T) {
@@ -103,6 +105,7 @@ func TestKaneoAttachedBytesBudget(t *testing.T) {
 		tasks = append(tasks, &task{ID: id, Title: id, Description: "![file](/api/asset/pic)"})
 	}
 	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c)
-	require.ErrorIs(t, err, errBudget)
+	var budgetErr *migration.ErrImportBudgetExceeded
+	require.ErrorAs(t, err, &budgetErr)
 	require.Equal(t, 1, calls)
 }

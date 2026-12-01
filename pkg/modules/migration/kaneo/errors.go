@@ -17,10 +17,8 @@
 package kaneo
 
 import (
-	"fmt"
 	"net/http"
 
-	"code.vikunja.io/api/pkg/utils"
 	"code.vikunja.io/api/pkg/web"
 )
 
@@ -40,9 +38,4 @@ var (
 	ErrNoKaneo            = clientError{14303, "The URL did not return a Kaneo workspace list."}
 	ErrHostNotAllowed     = clientError{14304, "The Kaneo instance resolves to a private or local address blocked by Vikunja's outgoing request settings."}
 	ErrUnreachable        = clientError{14305, "Vikunja could not reach the Kaneo instance."}
-	errBudget             = clientError{14306, "The Kaneo import exceeded its resource budget."}
 )
-
-func budgetExceeded(resource string) error {
-	return fmt.Errorf("%w: %w (%s)", utils.ErrDoNotRetry, errBudget, resource)
-}

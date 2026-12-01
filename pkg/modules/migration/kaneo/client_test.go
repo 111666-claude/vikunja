@@ -21,14 +21,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/modules/migration"
-
-	"code.vikunja.io/api/pkg/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -81,16 +78,6 @@ func TestKaneoRefusesCrossHostRedirect(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other.URL, http.StatusFound) })
 	m := Migrator{URL: srv.URL, Token: "secret"}
 	require.ErrorIs(t, m.CheckCredentials(t.Context()), ErrNoKaneo)
-}
-
-func TestKaneoResponseByteBudget(t *testing.T) {
-	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, strings.Repeat(" ", 32)) })
-	c, err := newClient(srv.URL, "token")
-	require.NoError(t, err)
-	c.bytesLeft = 10
-	result, err := c.workspaces(context.Background())
-	require.Nil(t, result)
-	require.ErrorIs(t, err, utils.ErrDoNotRetry)
 }
 
 func TestKaneoRateLimits(t *testing.T) {
@@ -186,14 +173,6 @@ func TestKaneoPacingAndRetries(t *testing.T) {
 	_, err = c.workspaces(t.Context())
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 	require.Equal(t, 6, calls)
-}
-
-func TestKaneoEntityBudgetCountsAllArrayEntries(t *testing.T) {
-	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "[null,null]") })
-	c := testClient(t, srv)
-	c.entitiesLeft = 1
-	_, err := c.workspaces(t.Context())
-	require.ErrorIs(t, err, utils.ErrDoNotRetry)
 }
 
 func TestKaneoCredentialWaitEndsWithRequest(t *testing.T) {

@@ -42,7 +42,7 @@ var maxAssetBytes int64 = 64 << 20
 func (c *client) download(id string) (*files.File, error) {
 	remaining := maxAssetBytes - c.assetBytes
 	if remaining <= 0 {
-		return nil, budgetExceeded("attachment bytes")
+		return nil, &migration.ErrImportBudgetExceeded{Exceeded: "attachment bytes"}
 	}
 	resp, err := c.request(context.Background(), "/asset/"+id)
 	if err != nil {
@@ -53,7 +53,7 @@ func (c *client) download(id string) (*files.File, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	c.assetBytes += int64(len(data))
 	if c.assetBytes > maxAssetBytes {
-		return nil, budgetExceeded("attachment bytes")
+		return nil, &migration.ErrImportBudgetExceeded{Exceeded: "attachment bytes"}
 	}
 	if int64(len(data)) > limit {
 		return nil, files.ErrFileIsTooLarge{Size: uint64(len(data))}
@@ -169,7 +169,8 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 	file, known := a.c.assets[id]
 	if !known {
 		file, err = a.c.client.download(id)
-		if errors.Is(err, errBudget) {
+		var budgetErr *migration.ErrImportBudgetExceeded
+		if errors.As(err, &budgetErr) {
 			return "", err
 		}
 		if err == nil {
@@ -186,7 +187,7 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 	if !a.attached[id] {
 		a.c.attachmentBytes += int64(len(file.FileContent))
 		if a.c.attachmentBytes > maxAssetBytes {
-			return "", budgetExceeded("attachment bytes")
+			return "", &migration.ErrImportBudgetExceeded{Exceeded: "attachment bytes"}
 		}
 		a.task.Attachments = append(a.task.Attachments, &models.TaskAttachment{File: file})
 		a.attached[id] = true
