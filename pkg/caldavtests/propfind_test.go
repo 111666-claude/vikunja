@@ -289,11 +289,23 @@ func TestPropfindMatrix(t *testing.T) {
 			deep:    []expectedDAVResponse{expectHomeSet(user15Principal)},
 		},
 		{
+			name:    "well-known with trailing slash",
+			path:    "/.well-known/caldav/",
+			shallow: []expectedDAVResponse{expectHomeSet(user15Principal)},
+			deep:    []expectedDAVResponse{expectHomeSet(user15Principal)},
+		},
+		{
 			name:    "home set",
 			path:    "/dav/projects",
 			shallow: []expectedDAVResponse{expectHomeSet("/dav/projects/")},
 			// No response for the home set itself.
 			deep: homeChildren,
+		},
+		{
+			name:    "home set with trailing slash",
+			path:    "/dav/projects/",
+			shallow: []expectedDAVResponse{expectHomeSet("/dav/projects/")},
+			deep:    homeChildren,
 		},
 		{
 			name:    "project collection",

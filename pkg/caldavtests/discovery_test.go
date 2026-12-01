@@ -18,61 +18,10 @@ package caldavtests
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
-
-func TestDiscovery(t *testing.T) {
-	// RFC 6764 §5 (rfc6764.txt line 205):
-	// "A CalDAV server SHOULD provide a well-known URI that redirects
-	//  to the context path of the CalDAV service."
-
-	t.Run("well-known/caldav/ with trailing slash responds", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavRequest(t, e, "PROPFIND", "/.well-known/caldav/", PropfindCurrentUserPrincipal, map[string]string{
-			"Depth": "0",
-		})
-
-		assert.True(t,
-			rec.Code == http.StatusMovedPermanently ||
-				rec.Code == http.StatusFound ||
-				rec.Code == http.StatusMultiStatus,
-			"Expected 301, 302, or 207 from /.well-known/caldav/, got %d. Body:\n%s", rec.Code, rec.Body.String())
-	})
-}
-
-func TestDiscoveryCalendarHome(t *testing.T) {
-	// RFC 4791 §6.2.1 (rfc4791.txt line 1651):
-	// "The calendar-home-set property identifies the URL of any
-	//  WebDAV collections that contain calendar collections owned
-	//  by the associated principal resource."
-
-	// Apple Calendar tries to sync a home set marked as calendar and fails (#3884).
-	for _, path := range []string{"/dav/projects", "/dav/projects/", "/dav/", "/dav/principals/user15/"} {
-		t.Run("PROPFIND Depth:0 on "+path+" is a collection but not a calendar", func(t *testing.T) {
-			e := setupTestEnv(t)
-
-			rec := caldavPROPFIND(t, e, path, "0", PropfindCalendarCollectionProperties)
-
-			assertResponseStatus(t, rec, 207)
-			ms := parseMultistatus(t, rec)
-			require.Len(t, ms.Responses, 1)
-
-			var resourceType string
-			for _, ps := range ms.Responses[0].Propstat {
-				if strings.Contains(ps.Status, "200") {
-					resourceType = ps.Prop.ResourceType.InnerXML
-				}
-			}
-			assert.Contains(t, resourceType, "collection")
-			assert.NotContains(t, resourceType, "calendar")
-		})
-	}
-}
 
 const (
 	davComplianceHeader = "1, 3, calendar-access"
@@ -170,51 +119,4 @@ func TestOPTIONS(t *testing.T) {
 			assert.Empty(t, rec.Body.String())
 		})
 	}
-}
-
-func TestDiscoveryFullChain(t *testing.T) {
-	// RFC 6764 §6 (rfc6764.txt line 254) describes the full bootstrapping flow:
-	// 1. Client does PROPFIND on /.well-known/caldav (or follows redirect)
-	// 2. Client extracts current-user-principal from response
-	// 3. Client does PROPFIND on principal URL for calendar-home-set
-	// 4. Client does PROPFIND Depth:1 on calendar-home-set to list calendars
-
-	t.Run("Full discovery chain: well-known -> principal -> home -> calendars", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Step 1: Hit well-known endpoint
-		rec1 := caldavRequest(t, e, "PROPFIND", "/.well-known/caldav", PropfindCurrentUserPrincipal, map[string]string{
-			"Depth": "0",
-		})
-		// Accept either redirect or direct response
-		assert.True(t, rec1.Code == 207 || rec1.Code == 301 || rec1.Code == 302,
-			"Step 1: /.well-known/caldav should respond with 207, 301, or 302, got %d", rec1.Code)
-
-		// Step 2: PROPFIND the entry point for principal info
-		rec2 := caldavPROPFIND(t, e, "/dav/", "0", PropfindCurrentUserPrincipal)
-		assertResponseStatus(t, rec2, 207)
-
-		// Step 3: PROPFIND the principal URL for calendar-home-set
-		// The principal URL for testuser15 should be /dav/principals/user15/
-		rec3 := caldavPROPFIND(t, e, "/dav/principals/user15/", "0", PropfindCalendarHomeSet)
-		assertResponseStatus(t, rec3, 207)
-
-		body3 := rec3.Body.String()
-		assert.Contains(t, body3, "calendar-home-set",
-			"Step 3: Principal should advertise calendar-home-set")
-		assert.Contains(t, body3, "/dav/projects",
-			"Step 3: calendar-home-set should point to /dav/projects")
-
-		// Step 4: PROPFIND Depth:1 on calendar home to list calendars
-		rec4 := caldavPROPFIND(t, e, "/dav/projects", "1", PropfindCalendarCollectionProperties)
-		assertResponseStatus(t, rec4, 207)
-
-		ms4 := parseMultistatus(t, rec4)
-		assert.GreaterOrEqual(t, len(ms4.Responses), 2,
-			"Step 4: Should list at least 2 calendars for testuser15")
-
-		body4 := rec4.Body.String()
-		assert.Contains(t, body4, "Project 36 for Caldav tests",
-			"Step 4: Should list Project 36")
-	})
 }
