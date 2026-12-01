@@ -169,7 +169,7 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 	file, known := a.c.assets[id]
 	if !known {
 		file, err = a.c.download(id)
-		if errors.Is(err, errBudget) || errors.Is(err, ErrInvalidCredentials) {
+		if errors.Is(err, errBudget) {
 			return "", err
 		}
 		if err == nil {

@@ -40,6 +40,8 @@ func TestKaneoAssets(t *testing.T) {
 			fmt.Fprint(w, "%PDF-document")
 		case "/api/asset/missing":
 			w.WriteHeader(404)
+		case "/api/asset/denied":
+			w.WriteHeader(403)
 		default:
 			t.Error(r.URL.Path)
 			w.WriteHeader(404)
@@ -47,19 +49,20 @@ func TestKaneoAssets(t *testing.T) {
 	}))
 	image := "![picture](https://other.invalid/api/asset/pic)"
 	doc := `<kaneo-attachment filename="notes.pdf" url="https://other.invalid/api/asset/doc" mime-type="application/pdf" size="200000" />`
-	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n`![sample](/api/asset/in-code)`"
+	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n![private](/api/asset/denied)\n\n`![sample](/api/asset/in-code)`"
 	in := &task{ID: "a", Title: "Post", Description: md, Comments: []comment{{Content: image + "\n\n" + doc}}}
 	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c.download)
 	require.NoError(t, err)
 	result := ps[1].Tasks[0]
 	require.Len(t, result.Attachments, 2)
-	require.Equal(t, map[string]int{"/api/asset/pic": 1, "/api/asset/doc": 1, "/api/asset/missing": 1}, calls)
+	require.Equal(t, map[string]int{"/api/asset/pic": 1, "/api/asset/doc": 1, "/api/asset/missing": 1, "/api/asset/denied": 1}, calls)
 	for _, html := range []string{result.Description, result.Comments[0].Comment} {
 		require.Contains(t, html, `<a href="#attachments-body">diagram.png</a>`)
 		require.Contains(t, html, `<a href="#attachments-body">notes.pdf</a>`)
 	}
 	require.Contains(t, result.Description, "https://example.com/image.jpg")
-	require.Contains(t, result.Description, "Could not import attachment")
+	require.Contains(t, result.Description, "Could not import attachment: lost")
+	require.Contains(t, result.Description, "Could not import attachment: private")
 	require.Equal(t, "application/pdf", result.Attachments[1].File.Mime)
 	require.Equal(t, []byte("%PDF-document"), result.Attachments[1].File.FileContent)
 }
