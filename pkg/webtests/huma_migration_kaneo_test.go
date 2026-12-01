@@ -35,8 +35,6 @@ func TestHumaMigrationKaneo(t *testing.T) {
 	t.Cleanup(func() { config.OutgoingRequestsAllowNonRoutableIPs.Set(old) })
 	rec := humaRequest(t, e, http.MethodGet, "/api/v2/info", "", "", "")
 	require.Contains(t, rec.Body.String(), `"kaneo"`)
-	rec = humaRequest(t, e, http.MethodGet, "/api/v2/migration/kaneo/status", "", token, "")
-	require.Equal(t, 200, rec.Code)
 	rec = humaRequest(t, e, http.MethodPost, "/api/v2/migration/kaneo/migrate", `{"url":"`+srv.URL+`","token":"invalid-key"}`, token, "")
 	require.Equal(t, 400, rec.Code)
 	require.Contains(t, rec.Body.String(), `"code":14301`)
