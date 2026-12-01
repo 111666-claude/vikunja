@@ -248,6 +248,7 @@ func parseDAVResponses(t *testing.T, rec *httptest.ResponseRecorder) []davRespon
 	return out
 }
 
+// Matches any non-empty value.
 const anyValue = "\x00any"
 
 type expectedDAVResponse struct {
@@ -282,7 +283,11 @@ func diffDAVResponse(exp expectedDAVResponse, act davResponse) []string {
 		switch {
 		case !has:
 			diffs = append(diffs, fmt.Sprintf("missing from 200: %v", name))
-		case want != anyValue && got.canonical() != want:
+		case want == anyValue:
+			if got.canonical() == "" {
+				diffs = append(diffs, fmt.Sprintf("%v: want a value, got none", name))
+			}
+		case got.canonical() != want:
 			diffs = append(diffs, fmt.Sprintf("%v: want %q, got %q", name, want, got.canonical()))
 		}
 	}

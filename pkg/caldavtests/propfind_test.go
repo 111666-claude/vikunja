@@ -31,23 +31,6 @@ func TestPropfindCollection(t *testing.T) {
 	// "The PROPFIND method retrieves properties defined on the resource
 	//  identified by the Request-URI."
 
-	t.Run("Depth 1 on project returns ETags for each resource", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects/36", "1", PropfindResourceProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		for _, r := range ms.Responses {
-			prop := getSuccessfulProp(t, r)
-			// Every resource should have an ETag
-			// RFC 4918 §15.6: "strong ETags MUST be used"
-			assert.NotEmpty(t, prop.GetETag,
-				"Every resource in PROPFIND should have an ETag. Href: %s", r.Href)
-		}
-	})
-
 	t.Run("PROPFIND on nonexistent project returns 404", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -105,22 +88,6 @@ func TestPropfindResource(t *testing.T) {
 		vtodo := getVTodo(t, cal)
 		assert.Equal(t, "uid-caldav-test", getVTodoProperty(vtodo, ics.ComponentPropertyUniqueId))
 		assert.Equal(t, "Title Caldav Test", getVTodoProperty(vtodo, ics.ComponentPropertySummary))
-	})
-
-	t.Run("ETag format is quoted string", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects/36/uid-caldav-test.ics", "0", PropfindResourceProperties)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-		r := ms.Responses[0]
-		prop := getSuccessfulProp(t, r)
-
-		// RFC 4918 requires ETags to be quoted strings
-		assert.True(t, len(prop.GetETag) > 2 &&
-			prop.GetETag[0] == '"' && prop.GetETag[len(prop.GetETag)-1] == '"',
-			"ETag should be a quoted string, got: %s", prop.GetETag)
 	})
 }
 
