@@ -207,6 +207,7 @@ func TestReportUnknownType(t *testing.T) {
   <C:time-range start="20060104T140000Z" end="20060105T220000Z"/>
 </C:free-busy-query>`)
 
+	// caldav-go refuses a report it does not know with 412 and no body.
 	assert.Equal(t, http.StatusPreconditionFailed, rec.Code)
 	assert.Empty(t, rec.Body.String())
 }

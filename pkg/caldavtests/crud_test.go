@@ -186,6 +186,7 @@ func TestGETNonCalendarResources(t *testing.T) {
 
 		rec := caldavGET(t, e, "/dav/projects")
 
+		// caldav-go answers GET on the home set with an internal error.
 		assert.Equal(t, http.StatusInternalServerError, rec.Code, "Body:\n%s", rec.Body.String())
 	})
 
