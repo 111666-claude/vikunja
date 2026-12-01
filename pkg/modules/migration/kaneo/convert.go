@@ -123,8 +123,10 @@ func (c *converter) board(p project, out *models.ProjectWithTasksAndBuckets) err
 			view.DefaultBucketID = id
 		}
 	}
-	byStatus["archived"] = view.DoneBucketID
-	byStatus["planned"] = view.DefaultBucketID
+	if n := len(out.Buckets); n > 0 {
+		byStatus["archived"] = cmp.Or(view.DoneBucketID, out.Buckets[n-1].ID)
+		byStatus["planned"] = cmp.Or(view.DefaultBucketID, out.Buckets[0].ID)
+	}
 	for _, in := range p.Tasks {
 		if _, exists := c.tasks[in.ID]; exists {
 			return fmt.Errorf("duplicate Kaneo task ID %q", in.ID)

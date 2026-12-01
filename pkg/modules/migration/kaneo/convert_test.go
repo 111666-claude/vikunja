@@ -79,3 +79,14 @@ func TestKaneoConvert(t *testing.T) {
 	_, err = convert(ws, c)
 	require.Error(t, err)
 }
+
+func TestKaneoConvertWithoutFinalColumn(t *testing.T) {
+	ws := []workspace{{Projects: []project{{
+		Name:    "Board",
+		Columns: []column{{Slug: "a", Name: "A", Position: 1}, {Slug: "b", Name: "B", Position: 2}},
+		Tasks:   []*task{{ID: "t1", Title: "Archived", Status: "archived"}},
+	}}}}
+	ps, err := convert(ws, nil)
+	require.NoError(t, err)
+	require.Equal(t, ps[1].Buckets[1].ID, ps[1].Tasks[0].BucketID)
+}
