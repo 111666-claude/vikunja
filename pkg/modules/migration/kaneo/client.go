@@ -50,7 +50,8 @@ type keyWindow struct {
 // without accepted requests, so a steady rate still runs into the limit.
 var kaneoLimits = struct {
 	sync.Mutex
-	m map[string]*keyWindow
+	m      map[string]*keyWindow
+	pruned time.Time
 }{m: map[string]*keyWindow{}}
 
 type client struct {
@@ -140,13 +141,16 @@ func (c *client) wait(ctx context.Context) error {
 		kaneoLimits.Lock()
 		now := c.now()
 		// Idle windows are equivalent to fresh ones, so pruning keeps the map bounded without changing limits.
-		for k, w := range kaneoLimits.m {
-			if now.Sub(w.last) >= kaneoWindow {
-				delete(kaneoLimits.m, k)
+		if now.Sub(kaneoLimits.pruned) >= kaneoWindow {
+			for k, w := range kaneoLimits.m {
+				if now.Sub(w.last) >= kaneoWindow {
+					delete(kaneoLimits.m, k)
+				}
 			}
+			kaneoLimits.pruned = now
 		}
 		w := kaneoLimits.m[c.limitKey]
-		if w == nil {
+		if w == nil || now.Sub(w.last) >= kaneoWindow {
 			w = &keyWindow{}
 			kaneoLimits.m[c.limitKey] = w
 		}
