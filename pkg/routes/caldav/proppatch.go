@@ -31,8 +31,6 @@ import (
 
 const maxPropPatchProperties = 100
 
-var errTooManyProperties = fmt.Errorf("%w: too many properties", errBodyTooLarge)
-
 func normalizeCalendarColor(value string) (hex string, ok bool) {
 	hex = strings.TrimPrefix(strings.TrimSpace(value), "#")
 	if (len(hex) != 6 && len(hex) != 8) || !govalidator.IsHexadecimal(hex) {
@@ -71,7 +69,7 @@ func parsePropertyUpdate(body string) ([]*propPatchInstruction, error) {
 				current = seen[t.Name]
 				if current == nil {
 					if len(instructions) == maxPropPatchProperties {
-						return nil, errTooManyProperties
+						return nil, fmt.Errorf("%w: more than %d properties", errBodyTooLarge, maxPropPatchProperties)
 					}
 					current = &propPatchInstruction{name: t.Name}
 					seen[t.Name] = current
