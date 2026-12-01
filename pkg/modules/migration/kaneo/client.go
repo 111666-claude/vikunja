@@ -155,7 +155,8 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 		return err
 	}
 
-	// Charge objects before allocating slices of upstream-provided records.
+	// Each array entry allocates a slice element, including null entries.
+	var containers []json.Delim
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	for {
 		tok, err := dec.Token()
@@ -165,11 +166,19 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 		if err != nil {
 			return err
 		}
-		if tok == json.Delim('{') {
+		d, _ := tok.(json.Delim)
+		if d == '}' || d == ']' {
+			containers = containers[:len(containers)-1]
+			continue
+		}
+		if d == '{' || (len(containers) > 0 && containers[len(containers)-1] == '[') {
 			c.entitiesLeft--
 			if c.entitiesLeft < 0 {
 				return budgetExceeded("entities")
 			}
+		}
+		if d == '{' || d == '[' {
+			containers = append(containers, d)
 		}
 	}
 	return json.Unmarshal(raw, out)

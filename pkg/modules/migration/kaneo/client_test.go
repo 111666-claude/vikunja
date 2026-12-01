@@ -146,3 +146,11 @@ func TestKaneoPacingAndRetries(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 	require.Equal(t, 6, calls)
 }
+
+func TestKaneoEntityBudgetCountsAllArrayEntries(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "[null,null]") })
+	c := testClient(t, srv)
+	c.entitiesLeft = 1
+	_, err := c.workspaces(t.Context())
+	require.ErrorIs(t, err, utils.ErrDoNotRetry)
+}
