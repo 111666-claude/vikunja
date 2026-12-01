@@ -308,53 +308,6 @@ func TestPropPatchCalendarColor(t *testing.T) {
 	})
 }
 
-func TestPropPatchAccess(t *testing.T) {
-	e := setupTestEnv(t)
-	asUser1 := map[string]string{"Authorization": basicAuthHeader(testuser1.Username, fixturePassword)}
-	asUser13 := map[string]string{"Authorization": basicAuthHeader("user13", fixturePassword)}
-
-	t.Run("unreadable looks missing, before the body is looked at", func(t *testing.T) {
-		// user1 cannot read project 36, user13 not user1's saved filter -2; 999999 does not exist.
-		for _, body := range []string{
-			proppatchDisplayName,
-			"not xml",
-			strings.Repeat(" ", 65*1024),
-		} {
-			for path, as := range map[string]map[string]string{
-				"/dav/projects/36":     asUser1,
-				"/dav/projects/999999": asUser1,
-				taskHref:               asUser1,
-				"/dav/projects/999999/uid-caldav-test.ics": asUser1,
-				"/dav/projects/-2":                         asUser13,
-			} {
-				rec := caldavRequest(t, e, "PROPPATCH", path, body, as)
-				assert.Equal(t, http.StatusNotFound, rec.Code, "PROPPATCH %s with a %d byte body", path, len(body))
-			}
-		}
-	})
-
-	t.Run("a missing task looks missing, before the body is looked at", func(t *testing.T) {
-		for _, body := range []string{
-			proppatchDisplayName,
-			"not xml",
-			strings.Repeat(" ", 65*1024),
-		} {
-			rec := caldavRequest(t, e, "PROPPATCH", "/dav/projects/36/does-not-exist.ics", body, nil)
-			assert.Equal(t, http.StatusNotFound, rec.Code, "PROPPATCH with a %d byte body", len(body))
-		}
-	})
-
-	t.Run("a readable target reads the body", func(t *testing.T) {
-		for _, path := range []string{
-			"/dav/projects/36",
-			taskHref,
-		} {
-			assert.Equal(t, http.StatusBadRequest, caldavRequest(t, e, "PROPPATCH", path, "not xml", nil).Code, path)
-			assert.Equal(t, http.StatusRequestEntityTooLarge, caldavRequest(t, e, "PROPPATCH", path, strings.Repeat(" ", 65*1024), nil).Code, path)
-		}
-	})
-}
-
 func TestPropPatchBodyLimits(t *testing.T) {
 	e := setupTestEnv(t)
 	var props strings.Builder

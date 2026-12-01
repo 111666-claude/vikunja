@@ -747,6 +747,16 @@ func TestDecidesAccessBeforeReadingTheBody(t *testing.T) {
 			},
 		},
 		{
+			method: "PROPPATCH",
+			body:   proppatchDisplayName,
+			limit:  64 * 1024,
+			readable: map[string]int{
+				"malformed body":  http.StatusBadRequest,
+				"oversized body":  http.StatusRequestEntityTooLarge,
+				"unreadable body": http.StatusBadRequest,
+			},
+		},
+		{
 			method:  http.MethodPut,
 			body:    NewVTodo("before-body", "Before the body").Build(),
 			limit:   1 << 20,
