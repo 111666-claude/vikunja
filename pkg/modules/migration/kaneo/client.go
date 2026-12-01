@@ -46,11 +46,11 @@ type keyWindow struct {
 	last  time.Time
 }
 
-// Kaneo (apps/api/src/utils/api-key-usage.ts) resets a key's count only after a full window
-// without accepted requests, so a steady rate still runs into the limit.
+// Kaneo resets a key's count only after a full idle window (apps/api/src/utils/api-key-usage.ts), so a steady rate still hits it.
 var kaneoLimits = struct {
 	sync.Mutex
-	m map[string]*keyWindow
+	m      map[string]*keyWindow
+	pruned time.Time
 }{m: map[string]*keyWindow{}}
 
 type client struct {
@@ -117,7 +117,6 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 			c.block(delay)
 			continue
 		}
-		c.touch()
 		if resp.StatusCode == http.StatusOK {
 			return resp, nil
 		}
@@ -140,14 +139,16 @@ func (c *client) wait(ctx context.Context) error {
 	for {
 		kaneoLimits.Lock()
 		now := c.now()
-		// Idle windows are equivalent to fresh ones, so pruning keeps the map bounded without changing limits.
-		for k, w := range kaneoLimits.m {
-			if now.Sub(w.last) >= kaneoWindow {
-				delete(kaneoLimits.m, k)
+		if now.Sub(kaneoLimits.pruned) >= kaneoWindow {
+			for k, w := range kaneoLimits.m {
+				if now.Sub(w.last) >= kaneoWindow {
+					delete(kaneoLimits.m, k)
+				}
 			}
+			kaneoLimits.pruned = now
 		}
 		w := kaneoLimits.m[c.limitKey]
-		if w == nil {
+		if w == nil || now.Sub(w.last) >= kaneoWindow {
 			w = &keyWindow{}
 			kaneoLimits.m[c.limitKey] = w
 		}
@@ -165,22 +166,12 @@ func (c *client) wait(ctx context.Context) error {
 	}
 }
 
-// block makes every client of this key wait out Kaneo's Retry-After.
 func (c *client) block(d time.Duration) {
 	kaneoLimits.Lock()
 	defer kaneoLimits.Unlock()
 	kaneoLimits.m[c.limitKey] = &keyWindow{
 		count: kaneoLimit,
 		last:  c.now().Add(d - kaneoWindow),
-	}
-}
-
-// touch moves the window anchor to the response, which is never earlier than Kaneo's own anchor.
-func (c *client) touch() {
-	kaneoLimits.Lock()
-	defer kaneoLimits.Unlock()
-	if w := kaneoLimits.m[c.limitKey]; w != nil {
-		w.last = c.now()
 	}
 }
 

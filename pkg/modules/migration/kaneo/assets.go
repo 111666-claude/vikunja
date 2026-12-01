@@ -41,7 +41,7 @@ func (c *client) download(spool *migration.SpooledFiles, id string) (*models.Tas
 	}
 	defer resp.Body.Close()
 	_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
-	return spool.Spool(resp.Body, params["filename"], resp.Header.Get("Content-Type"))
+	return spool.Spool(resp.Body, params["filename"], "")
 }
 
 type taskAssets struct {
@@ -149,12 +149,11 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 		if migration.IsErrSpoolFailed(err) {
 			return "", err
 		}
-		if err == nil {
-			file := attachment.File
-			file.Name = utils.TruncateUTF8(cmp.Or(file.Name, e.name, id), 255)
-			if file.Mime == "" || file.Mime == "application/octet-stream" {
-				file.Mime = cmp.Or(e.mime, file.Mime)
-			}
+		// Spool leaves empty files unregistered, so the insert would drop them.
+		if err == nil && attachment.File.Size > 0 {
+			attachment.File.Name = utils.TruncateUTF8(cmp.Or(attachment.File.Name, e.name, id), 255)
+		} else {
+			attachment = nil
 		}
 		a.c.assets[id] = attachment
 	}
@@ -162,6 +161,12 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 		return "Could not import attachment: " + notifications.EscapeMarkdown(cmp.Or(e.name, id)), nil
 	}
 	if !a.attached[id] {
+		// Every task gets its own stored copy, even of a shared download.
+		size := int64(attachment.File.Size) //nolint:gosec // bounded by files.maxsize
+		if size > a.c.storage {
+			return "", &migration.ErrImportBudgetExceeded{Exceeded: "storage quota (migration.vikunjafile.maxuserstorage)"}
+		}
+		a.c.storage -= size
 		if known {
 			attachment = a.c.spool.Share(attachment)
 		}

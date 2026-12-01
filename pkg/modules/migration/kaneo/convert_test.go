@@ -31,7 +31,7 @@ func TestKaneoConvert(t *testing.T) {
 	require.NoError(t, err)
 	archive := ws[0].Projects[1].Tasks[0]
 	ws[0].Projects[0].Relations = append(ws[0].Projects[0].Relations, relation{SourceTaskID: "akxxe136l5wlzsd9cdyow77h", TargetTaskID: archive.ID, RelationType: "related"})
-	ps, err := convert(ws, c, testSpool(t))
+	ps, err := convert(ws, c, testSpool(t), unlimitedStorage)
 	require.NoError(t, err)
 	require.Len(t, ps, 4)
 	require.Equal(t, "Studio", ps[3].Title)
@@ -72,7 +72,7 @@ func TestKaneoConvert(t *testing.T) {
 	old := config.MigrationMaxItems.GetInt64()
 	t.Cleanup(func() { config.MigrationMaxItems.Set(old) })
 	config.MigrationMaxItems.Set(3)
-	_, err = convert(ws, c, testSpool(t))
+	_, err = convert(ws, c, testSpool(t), unlimitedStorage)
 	require.ErrorAs(t, err, new(*migration.ErrImportItemLimitExceeded))
 }
 
@@ -82,7 +82,7 @@ func TestKaneoConvertWithoutFinalColumn(t *testing.T) {
 		Columns: []column{{Slug: "a", Name: "A", Position: 1}, {Slug: "b", Name: "B", Position: 2}},
 		Tasks:   []*task{{ID: "t1", Title: "Archived", Status: "archived"}},
 	}}}}
-	ps, err := convert(ws, nil, nil)
+	ps, err := convert(ws, nil, nil, unlimitedStorage)
 	require.NoError(t, err)
 	require.Equal(t, ps[1].Buckets[1].ID, ps[1].Tasks[0].BucketID)
 }

@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,28 +124,32 @@ func TestKaneoRateLimits(t *testing.T) {
 }
 
 func TestKaneoRetryAfterHoldsSharedKey(t *testing.T) {
-	calls := 0
-	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		if calls == 1 {
+	now := time.Unix(1000, 0)
+	var throttled *client
+	var calls atomic.Int32
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			// A same-key 429 lands while this request is in flight.
+			_, err := throttled.workspaces(r.Context())
+			assert.ErrorIs(t, err, context.Canceled)
+		case 2:
 			w.Header().Set("Retry-After", "7")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		fmt.Fprint(w, "[]")
 	})
-	now := time.Unix(1000, 0)
-	throttled, err := newClient(srv.URL, "key")
-	require.NoError(t, err)
+	throttled = testClient(t, srv)
 	throttled.now = func() time.Time { return now }
 	throttled.sleep = func(context.Context, time.Duration) error { return context.Canceled }
-	_, err = throttled.workspaces(t.Context())
-	require.ErrorIs(t, err, context.Canceled)
 
 	other := testClient(t, srv)
 	other.now = func() time.Time { return now }
 	var waits []time.Duration
 	other.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
+	_, err := other.workspaces(t.Context())
+	require.NoError(t, err)
 	_, err = other.workspaces(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, []time.Duration{7 * time.Second}, waits)
@@ -230,8 +235,9 @@ func TestKaneoEntityBudgetFollowsMaxItems(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "["+strings.Repeat("null,", 99)+"null]") })
 	var out []any
 	require.NoError(t, testClient(t, srv).get(t.Context(), "/", &out))
+	old := config.MigrationMaxItems.GetInt64()
+	t.Cleanup(func() { config.MigrationMaxItems.Set(old) })
 	config.MigrationMaxItems.Set(1)
-	t.Cleanup(func() { config.MigrationMaxItems.Set(100000) })
 	var budgetErr *migration.ErrImportBudgetExceeded
 	require.ErrorAs(t, testClient(t, srv).get(t.Context(), "/", &out), &budgetErr)
 }

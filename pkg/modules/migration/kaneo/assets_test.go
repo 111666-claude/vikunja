@@ -19,6 +19,7 @@ package kaneo
 import (
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"testing"
 
@@ -27,6 +28,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const unlimitedStorage int64 = math.MaxInt64
 
 func testSpool(t *testing.T) *migration.SpooledFiles {
 	t.Helper()
@@ -57,8 +60,8 @@ func TestKaneoAssets(t *testing.T) {
 			w.Header().Set("Content-Disposition", `inline; filename="diagram.png"`)
 			fmt.Fprint(w, "image")
 		case "/api/asset/doc":
-			w.Header().Set("Content-Type", "application/octet-stream")
 			fmt.Fprint(w, "%PDF-document")
+		case "/api/asset/empty":
 		case "/api/asset/missing":
 			w.WriteHeader(404)
 		case "/api/asset/denied":
@@ -70,22 +73,22 @@ func TestKaneoAssets(t *testing.T) {
 	}))
 	image := "![picture](https://other.invalid/api/asset/pic)"
 	doc := `<kaneo-attachment filename="notes.pdf" url="https://other.invalid/api/asset/doc" mime-type="application/pdf" size="200000" />`
-	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n![private](/api/asset/denied)\n\n`![sample](/api/asset/in-code)`"
+	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![blank](/api/asset/empty)\n\n![lost](/api/asset/missing)\n\n![private](/api/asset/denied)\n\n`![sample](/api/asset/in-code)`"
 	in := &task{ID: "a", Title: "Post", Description: md, Comments: []comment{{Content: image + "\n\n" + doc}}}
 	spool := testSpool(t)
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool, unlimitedStorage)
 	require.NoError(t, err)
 	result := ps[1].Tasks[0]
 	require.Len(t, result.Attachments, 2)
-	require.Equal(t, map[string]int{"/api/asset/pic": 1, "/api/asset/doc": 1, "/api/asset/missing": 1, "/api/asset/denied": 1}, calls)
+	require.Equal(t, map[string]int{"/api/asset/pic": 1, "/api/asset/doc": 1, "/api/asset/empty": 1, "/api/asset/missing": 1, "/api/asset/denied": 1}, calls)
 	for _, html := range []string{result.Description, result.Comments[0].Comment} {
 		require.Contains(t, html, `<a href="#attachments-body">diagram.png</a>`)
 		require.Contains(t, html, `<a href="#attachments-body">notes.pdf</a>`)
 	}
 	require.Contains(t, result.Description, "https://example.com/image.jpg")
+	require.Contains(t, result.Description, "Could not import attachment: blank")
 	require.Contains(t, result.Description, "Could not import attachment: lost")
 	require.Contains(t, result.Description, "Could not import attachment: private")
-	require.Equal(t, "application/pdf", result.Attachments[1].File.Mime)
 	require.Equal(t, "%PDF-document", spooledContent(t, spool, result.Attachments[1]))
 }
 
@@ -98,7 +101,7 @@ func TestKaneoAssetsSubpath(t *testing.T) {
 	require.NoError(t, err)
 	in := &task{ID: "a", Title: "Post", Description: "![shot](https://kaneo.example/kaneo/api/asset/pic)"}
 	spool := testSpool(t)
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool, unlimitedStorage)
 	require.NoError(t, err)
 	require.Len(t, ps[1].Tasks[0].Attachments, 1)
 	require.Equal(t, "image", spooledContent(t, spool, ps[1].Tasks[0].Attachments[0]))
@@ -115,11 +118,14 @@ func TestKaneoSharedAsset(t *testing.T) {
 		tasks = append(tasks, &task{ID: id, Title: id, Description: "![file](/api/asset/pic)"})
 	}
 	spool := testSpool(t)
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, spool)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, spool, unlimitedStorage)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 	for _, task := range ps[1].Tasks {
 		require.Len(t, task.Attachments, 1)
 		require.Equal(t, "image", spooledContent(t, spool, task.Attachments[0]))
 	}
+
+	_, err = convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, testSpool(t), 9)
+	require.ErrorAs(t, err, new(*migration.ErrImportBudgetExceeded))
 }
