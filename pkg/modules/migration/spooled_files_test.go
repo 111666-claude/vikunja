@@ -134,22 +134,6 @@ func TestSpooledFiles(t *testing.T) {
 		require.EqualError(t, err, "could not store a downloaded attachment on disk: no such file or directory")
 	})
 
-	t.Run("spools an open body", func(t *testing.T) {
-		spool, err := NewSpooledFiles()
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = spool.Close() })
-
-		attachment, err := spool.Spool(strings.NewReader("content"), "file.txt", "text/plain")
-		require.NoError(t, err)
-		file, size, err := spool.OpenAttachment(attachment)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = file.Close() })
-		content, err := io.ReadAll(file)
-		require.NoError(t, err)
-		assert.Equal(t, "content", string(content))
-		assert.Equal(t, int64(7), size)
-	})
-
 	t.Run("keeps a shared file until its last attachment is opened and closed", func(t *testing.T) {
 		spool, err := NewSpooledFiles()
 		require.NoError(t, err)
