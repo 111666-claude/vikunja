@@ -36,6 +36,15 @@ var (
 	errBodyTooLarge  = errors.New("caldav: request body too large")
 )
 
+type preconditionError struct {
+	precondition xml.Name
+	reason       string
+}
+
+func (e preconditionError) Error() string {
+	return "caldav: " + e.precondition.Local + ": " + e.reason
+}
+
 func isError[T error](err error) bool {
 	var target T
 	return errors.As(err, &target)
@@ -91,11 +100,16 @@ func writeError(c *echo.Context, err error) error {
 }
 
 func failedPrecondition(err error) (xml.Name, bool) {
+	var failed preconditionError
 	switch {
+	case errors.As(err, &failed):
+		return failed.precondition, true
 	case errors.Is(err, caldavpkg.ErrUIDConflict):
 		return calDAVName("no-uid-conflict"), true
 	case errors.Is(err, caldavpkg.ErrMissingUID):
 		return calDAVName("valid-calendar-object-resource"), true
+	case errors.Is(err, caldavpkg.ErrInvalidSyncToken):
+		return davName("valid-sync-token"), true
 	}
 	return xml.Name{}, false
 }
