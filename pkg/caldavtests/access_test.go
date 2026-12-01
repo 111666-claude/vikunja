@@ -123,6 +123,7 @@ func assertAccess(t *testing.T, e *echo.Echo, username, project, taskUID, ownerU
 
 	delCollection := caldavRequest(t, e, http.MethodDelete, collection, "", as)
 	assert.Equal(t, want.delCollection, delCollection.Code, "DELETE %s", collection)
+	assert.Equal(t, want.allowCollection, delCollection.Header().Get("Allow"), "DELETE %s Allow", collection)
 
 	projectID, err := strconv.ParseInt(project, 10, 64)
 	require.NoError(t, err)
