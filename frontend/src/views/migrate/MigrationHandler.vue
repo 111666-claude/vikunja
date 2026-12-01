@@ -217,7 +217,7 @@ const migrationRunning = computed(() => {
 		&& parseDateOrNull(status.data.value?.finished_at) === null
 })
 // Only these failures happen before anything is written; Trello commits per organization.
-const NOTHING_IMPORTED_ERROR_KINDS = ['credentials', 'queue', 'upload']
+const NOTHING_IMPORTED_ERROR_KINDS = ['credentials', 'queue']
 const previousMigrationFinishedAt = computed(() => {
 	if (confirmedAgain.value || startedHere.value || migrator.value.kind === 'file') return null
 	if (NOTHING_IMPORTED_ERROR_KINDS.includes(status.data.value?.error_kind ?? '')) return null
