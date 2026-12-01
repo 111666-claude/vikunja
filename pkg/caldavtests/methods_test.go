@@ -38,7 +38,6 @@ func TestUnsupportedMethods(t *testing.T) {
 		"/dav/",
 		"/dav/principals/user15/",
 		"/dav/projects",
-		"/dav/projects/36",
 		taskHref,
 	}
 

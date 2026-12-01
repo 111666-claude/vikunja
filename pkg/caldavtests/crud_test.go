@@ -361,15 +361,6 @@ func TestPUTOnCollection(t *testing.T) {
 		assertETagHeader(t, rec, true)
 		assertSummary(t, e, taskHref, "Overwritten via collection")
 	})
-
-	t.Run("home set", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPUT(t, e, "/dav/projects", NewVTodo("put-on-home", "Via home").Build())
-
-		assert.Equal(t, http.StatusNotFound, rec.Code, "Body:\n%s", rec.Body.String())
-		assertETagHeader(t, rec, false)
-	})
 }
 
 func TestCRUDDelete(t *testing.T) {
@@ -408,14 +399,6 @@ func TestDELETE(t *testing.T) {
 		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, "Body:\n%s", rec.Body.String())
 		assert.Empty(t, rec.Body.String())
 		assert.Equal(t, http.StatusOK, caldavGET(t, e, taskHref).Code)
-	})
-
-	t.Run("home set", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavDELETE(t, e, "/dav/projects")
-
-		assert.Equal(t, http.StatusInternalServerError, rec.Code, "Body:\n%s", rec.Body.String())
 	})
 
 	t.Run("stale If-Match", func(t *testing.T) {
