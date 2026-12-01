@@ -38,6 +38,7 @@ func NewImportBudget(maxResponseBytes, maxTotalBytes, maxEntities int64) *Import
 	}
 }
 
+// Decode counts every object and array entry, including nulls, and shares the byte budget across calls.
 func (b *ImportBudget) Decode(body io.Reader, out any) error {
 	raw, err := io.ReadAll(io.LimitReader(body, min(b.maxResponseBytes, b.bytesLeft)+1))
 	b.bytesLeft -= int64(len(raw))
