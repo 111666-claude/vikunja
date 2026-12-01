@@ -23,6 +23,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/modules/migration"
 
 	"code.vikunja.io/api/pkg/utils"
 	"github.com/stretchr/testify/assert"
@@ -73,4 +76,73 @@ func TestKaneoRedirectAndBytes(t *testing.T) {
 	result, err := c.workspaces(context.Background())
 	require.Nil(t, result)
 	require.ErrorIs(t, err, utils.ErrDoNotRetry)
+}
+
+func TestKaneoRateLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		headers http.Header
+		want    time.Duration
+	}{
+		{"retry after", http.Header{"Retry-After": {"7"}}, 7 * time.Second},
+		{"reset", http.Header{"X-Ratelimit-Reset": {"1011"}}, 11 * time.Second},
+		{"missing", nil, time.Minute}, {"clamp", http.Header{"Retry-After": {"31536000"}}, time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tries := 0
+			srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				tries++
+				if tries <= 8 {
+					for k := range tc.headers {
+						w.Header().Set(k, tc.headers.Get(k))
+					}
+					w.WriteHeader(429)
+					return
+				}
+				fmt.Fprint(w, "[]")
+			})
+			c, err := newClient(srv.URL, "key")
+			require.NoError(t, err)
+			now := time.Unix(1000, 0)
+			c.now = func() time.Time { return now }
+			var waits []time.Duration
+			c.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
+			_, err = c.workspaces(t.Context())
+			require.NoError(t, err)
+			require.Len(t, waits, 8)
+			require.Equal(t, tc.want, waits[0])
+		})
+	}
+}
+func TestKaneoPacingAndRetries(t *testing.T) {
+	status := 200
+	calls := 0
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", "1013")
+		}
+		w.WriteHeader(status)
+		fmt.Fprint(w, "[]")
+	})
+	c, err := newClient(srv.URL, "key")
+	require.NoError(t, err)
+	now := time.Unix(1000, 0)
+	c.now = func() time.Time { return now }
+	var waits []time.Duration
+	c.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
+	_, err = c.workspaces(t.Context())
+	require.NoError(t, err)
+	status = 503
+	_, err = c.workspaces(t.Context())
+	var upstream *migration.ErrUpstreamRequestFailed
+	require.ErrorAs(t, err, &upstream)
+	require.Equal(t, 503, upstream.StatusCode)
+	require.Equal(t, 5, calls)
+	require.Equal(t, 13*time.Second, waits[0])
+	status = 401
+	_, err = c.workspaces(t.Context())
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	require.Equal(t, 6, calls)
 }
