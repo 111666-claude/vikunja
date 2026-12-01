@@ -19,7 +19,7 @@ test('runtime configuration gates provider links and operations', async ({authen
 	}
 })
 
-test('Kaneo accepts an API key for Cloud or a self-hosted instance', async ({authenticatedPage: page}) => {
+test('Kaneo asks only for an API key, defaulting to Kaneo Cloud', async ({authenticatedPage: page}) => {
 	await page.goto('/migrate/kaneo')
 	const url = page.getByLabel('Kaneo URL')
 	await expect(url).toHaveValue('https://cloud.kaneo.app')
