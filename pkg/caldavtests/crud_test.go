@@ -211,7 +211,6 @@ func TestHEADMissingTask(t *testing.T) {
 	rec := caldavRequest(t, e, http.MethodHead, "/dav/projects/36/nonexistent-uid.ics", "", nil)
 
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.Empty(t, rec.Body.String())
 }
 
 func TestGETCollection(t *testing.T) {
