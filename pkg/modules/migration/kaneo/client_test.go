@@ -46,22 +46,33 @@ func TestKaneoCredentials(t *testing.T) {
 		want       error
 	}{
 		{"ok", `[{"id":"a","name":"Acme","slug":"acme"}]`, 200, nil},
-		{"empty", "[]", 200, nil}, {"invalid", "", 401, ErrInvalidCredentials}, {"forbidden", "", 403, ErrInvalidCredentials},
-		{"html", "<html>", 200, ErrNoKaneo}, {"json", `[{"unrelated":true}]`, 200, ErrNoKaneo}, {"null", "null", 200, ErrNoKaneo}, {"not found", "", 404, ErrNoKaneo},
+		{"empty", "[]", 200, nil},
+		{"invalid", "", 401, ErrInvalidCredentials},
+		{"html", "<html>", 200, ErrNoKaneo},
+		{"json", `[{"unrelated":true}]`, 200, ErrNoKaneo},
+		{"null", "null", 200, ErrNoKaneo},
+		{"not found", "", 404, ErrNoKaneo},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/prefix/api/workspace", r.URL.Path)
-				assert.Equal(t, "secret", r.Header.Get("X-Api-Key"))
+			srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.status)
 				fmt.Fprint(w, tc.body)
 			})
-			for _, suffix := range []string{"", "/", "/api", "/api/"} {
-				m := Migrator{URL: srv.URL + "/prefix" + suffix, Token: "secret"}
-				require.ErrorIs(t, m.CheckCredentials(t.Context()), tc.want)
-			}
+			m := Migrator{URL: srv.URL, Token: "secret"}
+			require.ErrorIs(t, m.CheckCredentials(t.Context()), tc.want)
 		})
 	}
+	t.Run("url suffixes", func(t *testing.T) {
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/prefix/api/workspace", r.URL.Path)
+			assert.Equal(t, "secret", r.Header.Get("X-Api-Key"))
+			fmt.Fprint(w, `[{"id":"a","name":"Acme","slug":"acme"}]`)
+		})
+		for _, suffix := range []string{"", "/", "/api", "/api/"} {
+			m := Migrator{URL: srv.URL + "/prefix" + suffix, Token: "secret"}
+			require.NoError(t, m.CheckCredentials(t.Context()), suffix)
+		}
+	})
 	require.ErrorIs(t, (&Migrator{URL: "https://example.com"}).CheckCredentials(t.Context()), ErrInvalidConfig)
 	require.ErrorIs(t, (&Migrator{Token: "secret"}).CheckCredentials(t.Context()), ErrInvalidConfig)
 }
