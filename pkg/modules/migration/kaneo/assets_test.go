@@ -19,6 +19,7 @@ package kaneo
 import (
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"testing"
 
@@ -27,6 +28,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const unlimitedStorage int64 = math.MaxInt64
 
 func testSpool(t *testing.T) *migration.SpooledFiles {
 	t.Helper()
@@ -73,7 +76,7 @@ func TestKaneoAssets(t *testing.T) {
 	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n![private](/api/asset/denied)\n\n`![sample](/api/asset/in-code)`"
 	in := &task{ID: "a", Title: "Post", Description: md, Comments: []comment{{Content: image + "\n\n" + doc}}}
 	spool := testSpool(t)
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool, unlimitedStorage)
 	require.NoError(t, err)
 	result := ps[1].Tasks[0]
 	require.Len(t, result.Attachments, 2)
@@ -98,7 +101,7 @@ func TestKaneoAssetsSubpath(t *testing.T) {
 	require.NoError(t, err)
 	in := &task{ID: "a", Title: "Post", Description: "![shot](https://kaneo.example/kaneo/api/asset/pic)"}
 	spool := testSpool(t)
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c, spool, unlimitedStorage)
 	require.NoError(t, err)
 	require.Len(t, ps[1].Tasks[0].Attachments, 1)
 	require.Equal(t, "image", spooledContent(t, spool, ps[1].Tasks[0].Attachments[0]))
@@ -115,11 +118,14 @@ func TestKaneoSharedAsset(t *testing.T) {
 		tasks = append(tasks, &task{ID: id, Title: id, Description: "![file](/api/asset/pic)"})
 	}
 	spool := testSpool(t)
-	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, spool)
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, spool, unlimitedStorage)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 	for _, task := range ps[1].Tasks {
 		require.Len(t, task.Attachments, 1)
 		require.Equal(t, "image", spooledContent(t, spool, task.Attachments[0]))
 	}
+
+	_, err = convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c, testSpool(t), 9)
+	require.ErrorAs(t, err, new(*migration.ErrImportBudgetExceeded))
 }

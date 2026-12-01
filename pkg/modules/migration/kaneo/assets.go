@@ -162,6 +162,12 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 		return "Could not import attachment: " + notifications.EscapeMarkdown(cmp.Or(e.name, id)), nil
 	}
 	if !a.attached[id] {
+		// Every task gets its own stored copy, even of a shared download.
+		size := int64(attachment.File.Size) //nolint:gosec // bounded by files.maxsize
+		if size > a.c.storage {
+			return "", &migration.ErrImportBudgetExceeded{Exceeded: "storage quota (migration.vikunjafile.maxuserstorage)"}
+		}
+		a.c.storage -= size
 		if known {
 			attachment = a.c.spool.Share(attachment)
 		}
