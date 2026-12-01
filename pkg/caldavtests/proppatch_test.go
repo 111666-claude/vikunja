@@ -336,6 +336,7 @@ func TestPropPatchTarget(t *testing.T) {
 		for path, want := range map[string]string{
 			"/dav/projects/36/%70p%20a%26b.ics": href,
 			"/dav/projects/36/pp%20a&b.ics":     href,
+			"/dav/projects/36/":                 "/dav/projects/36",
 		} {
 			got, statuses := proppatch(t, e, path, proppatchDisplayName, nil)
 			assert.Equal(t, want, got, "PROPPATCH %s", path)
