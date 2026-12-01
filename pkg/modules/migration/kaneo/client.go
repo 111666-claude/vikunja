@@ -42,6 +42,7 @@ type client struct {
 	baseURL, token          string
 	http                    *http.Client
 	bytesLeft, entitiesLeft int64
+	assetBytes              int64
 }
 
 func newClient(rawURL, token string) (*client, error) {

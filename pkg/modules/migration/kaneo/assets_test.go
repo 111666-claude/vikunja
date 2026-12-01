@@ -1,0 +1,65 @@
+// Vikunja is a to-do list application to facilitate your life.
+// Copyright 2018-present Vikunja and contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package kaneo
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestKaneoAssets(t *testing.T) {
+	calls := map[string]int{}
+	c := testClient(t, serve(t, func(w http.ResponseWriter, r *http.Request) {
+		calls[r.URL.Path]++
+		assert.Equal(t, "key", r.Header.Get("X-Api-Key"))
+		switch r.URL.Path {
+		case "/api/asset/pic":
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Content-Disposition", `inline; filename="diagram.png"`)
+			fmt.Fprint(w, "image")
+		case "/api/asset/doc":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			fmt.Fprint(w, "%PDF-document")
+		case "/api/asset/missing":
+			w.WriteHeader(404)
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	image := "![picture](https://other.invalid/api/asset/pic)"
+	doc := `<kaneo-attachment filename="notes.pdf" url="https://other.invalid/api/asset/doc" mime-type="application/pdf" size="200000" />`
+	md := image + "\n\n" + doc + "\n\n![outside](https://example.com/image.jpg)\n\n![lost](/api/asset/missing)\n\n`![sample](/api/asset/in-code)`"
+	in := &task{ID: "a", Title: "Post", Description: md, Comments: []comment{{Content: image + "\n\n" + doc}}}
+	ps, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c.download)
+	require.NoError(t, err)
+	result := ps[1].Tasks[0]
+	require.Len(t, result.Attachments, 2)
+	require.Equal(t, map[string]int{"/api/asset/pic": 1, "/api/asset/doc": 1, "/api/asset/missing": 1}, calls)
+	for _, html := range []string{result.Description, result.Comments[0].Comment} {
+		require.Contains(t, html, `<a href="#attachments-body">diagram.png</a>`)
+		require.Contains(t, html, `<a href="#attachments-body">notes.pdf</a>`)
+	}
+	require.Contains(t, result.Description, "https://example.com/image.jpg")
+	require.Contains(t, result.Description, "Could not import attachment")
+	require.Equal(t, "application/pdf", result.Attachments[1].File.Mime)
+	require.Equal(t, []byte("%PDF-document"), result.Attachments[1].File.FileContent)
+}

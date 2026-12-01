@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/migration"
 	"code.vikunja.io/api/pkg/notifications"
@@ -34,9 +35,12 @@ var priorities = map[string]int64{"low": 1, "medium": 2, "high": 3, "urgent": 4}
 var relationKinds = map[string]models.RelationKind{"subtask": models.RelationKindSubtask, "blocks": models.RelationKindBlocking, "related": models.RelationKindRelated}
 
 type converter struct {
-	projects []*models.ProjectWithTasksAndBuckets
-	tasks    map[string]*models.TaskWithComments
-	items    int64
+	download        func(string) (*files.File, error)
+	assets          map[string]*files.File
+	attachmentBytes int64
+	projects        []*models.ProjectWithTasksAndBuckets
+	tasks           map[string]*models.TaskWithComments
+	items           int64
 }
 
 func (c *converter) count(n int) error {
@@ -44,8 +48,8 @@ func (c *converter) count(n int) error {
 	return migration.CheckItemCount(c.items)
 }
 
-func convert(workspaces []workspace) ([]*models.ProjectWithTasksAndBuckets, error) {
-	c := converter{tasks: map[string]*models.TaskWithComments{}}
+func convert(workspaces []workspace, download func(string) (*files.File, error)) ([]*models.ProjectWithTasksAndBuckets, error) {
+	c := converter{download: download, assets: map[string]*files.File{}, tasks: map[string]*models.TaskWithComments{}}
 	for _, ws := range workspaces {
 		parent, err := c.newProject(ws.Name, ws.Description)
 		if err != nil {
@@ -128,7 +132,7 @@ func (c *converter) board(p project, out *models.ProjectWithTasksAndBuckets) err
 		if err := c.count(len(in.Comments) + len(in.Labels)); err != nil {
 			return err
 		}
-		t, err := convertTask(in)
+		t, err := c.convertTask(in)
 		if err != nil {
 			return err
 		}
@@ -141,7 +145,7 @@ func (c *converter) board(p project, out *models.ProjectWithTasksAndBuckets) err
 	return nil
 }
 
-func convertTask(in *task) (*models.TaskWithComments, error) {
+func (c *converter) convertTask(in *task) (*models.TaskWithComments, error) {
 	t := &models.TaskWithComments{Task: models.Task{
 		Title: in.Title, Priority: priorities[in.Priority], StartDate: in.StartDate, DueDate: in.DueDate,
 		Created: in.CreatedAt, Position: float64(in.Position) * 65536, RelatedTasks: models.RelatedTaskMap{},
@@ -156,7 +160,8 @@ func convertTask(in *task) (*models.TaskWithComments, error) {
 		}
 	}
 	var err error
-	t.Description, err = markdown(in.Description + metadata(in))
+	assets := taskAssets{c: c, task: t, attached: map[string]bool{}}
+	t.Description, err = assets.render(in.Description + metadata(in))
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +170,7 @@ func convertTask(in *task) (*models.TaskWithComments, error) {
 		if comment.User.Name != "" {
 			md = "*Original author: " + notifications.EscapeMarkdown(comment.User.Name) + "*\n\n" + md
 		}
-		body, err := markdown(md)
+		body, err := assets.render(md)
 		if err != nil {
 			return nil, err
 		}
