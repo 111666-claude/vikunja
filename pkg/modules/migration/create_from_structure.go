@@ -417,7 +417,7 @@ func createProjectWithEverything(s *xorm.Session, project *models.ProjectWithTas
 			}
 		}
 
-		// view.Create pointed the bucket references at its seeded buckets.
+		// view.Create re-points bucket refs at its seeded buckets; restore them.
 		for view, refs := range references {
 			if bucket := bucketsByOldID[refs.defaultID]; refs.defaultID != 0 && bucket != nil && bucket.ProjectViewID == view.ID {
 				view.DefaultBucketID = bucket.ID
