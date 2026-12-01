@@ -37,7 +37,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-const maxAssetBytes = 64 << 20
+var maxAssetBytes int64 = 64 << 20
 
 func (c *client) download(id string) (*files.File, error) {
 	remaining := maxAssetBytes - c.assetBytes

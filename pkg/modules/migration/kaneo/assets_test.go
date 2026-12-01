@@ -88,3 +88,21 @@ func TestKaneoAssetsSubpath(t *testing.T) {
 	require.Len(t, ps[1].Tasks[0].Attachments, 1)
 	require.Equal(t, []byte("image"), ps[1].Tasks[0].Attachments[0].File.FileContent)
 }
+
+func TestKaneoAttachedBytesBudget(t *testing.T) {
+	calls := 0
+	c := testClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		fmt.Fprint(w, "six b!")
+	}))
+	old := maxAssetBytes
+	maxAssetBytes = 10
+	t.Cleanup(func() { maxAssetBytes = old })
+	var tasks []*task
+	for _, id := range []string{"a", "b"} {
+		tasks = append(tasks, &task{ID: id, Title: id, Description: "![file](/api/asset/pic)"})
+	}
+	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: tasks}}}}, c)
+	require.ErrorIs(t, err, errBudget)
+	require.Equal(t, 1, calls)
+}
