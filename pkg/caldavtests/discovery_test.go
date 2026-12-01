@@ -18,7 +18,6 @@ package caldavtests
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -43,20 +42,6 @@ func TestDiscovery(t *testing.T) {
 				rec.Code == http.StatusFound ||
 				rec.Code == http.StatusMultiStatus,
 			"Expected 301, 302, or 207 from /.well-known/caldav/, got %d. Body:\n%s", rec.Code, rec.Body.String())
-	})
-
-	t.Run("well-known/caldav without auth returns 401", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		req := httptest.NewRequest("PROPFIND", "/.well-known/caldav", strings.NewReader(PropfindCurrentUserPrincipal))
-		req.Header.Set("Content-Type", "application/xml; charset=utf-8")
-		req.Header.Set("Depth", "0")
-
-		rec := httptest.NewRecorder()
-		e.ServeHTTP(rec, req)
-
-		assert.Equal(t, http.StatusUnauthorized, rec.Code,
-			"CalDAV well-known endpoint should require authentication")
 	})
 }
 

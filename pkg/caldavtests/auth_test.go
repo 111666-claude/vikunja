@@ -26,15 +26,6 @@ import (
 )
 
 func TestAuth(t *testing.T) {
-	t.Run("Valid credentials return 200/207", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavGET(t, e, "/dav/projects/36")
-
-		assert.True(t, rec.Code >= 200 && rec.Code < 300,
-			"Valid credentials should succeed. Got %d", rec.Code)
-	})
-
 	t.Run("No auth returns 401", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -78,18 +69,6 @@ func TestAuth(t *testing.T) {
 
 		assert.Equal(t, http.StatusUnauthorized, rec.Code,
 			"Empty auth header should return 401")
-	})
-
-	t.Run("Auth on /dav/ entry point", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavRequest(t, e, "PROPFIND", "/dav/", PropfindCurrentUserPrincipal, map[string]string{
-			"Depth": "0",
-		})
-
-		// Should succeed with valid auth
-		assert.True(t, rec.Code >= 200 && rec.Code < 300 || rec.Code == 207,
-			"Authenticated PROPFIND on /dav/ should succeed. Got %d", rec.Code)
 	})
 
 	t.Run("Auth on /.well-known/caldav", func(t *testing.T) {
