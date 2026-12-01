@@ -31,7 +31,10 @@
 				</template>
 				<MigrationCredentialsForm
 					v-else-if="migrator.kind === 'credentials'"
+					:key="migrator.id"
 					:migrator-name="migrator.name"
+					:default-url="migrator.defaultUrl"
+					:token-only="migrator.tokenOnly"
 					:loading="isBusy"
 					:error="migrationError"
 					:api-key-help="apiKeyHelp"
@@ -152,7 +155,7 @@ import {useRoute, useRouter} from 'vue-router'
 
 import Logo from '@/assets/logo.svg?component'
 import Message from '@/components/misc/Message.vue'
-import MigrationCredentialsForm, {type PlankaCredentials} from './MigrationCredentialsForm.vue'
+import MigrationCredentialsForm, {type MigrationCredentials} from './MigrationCredentialsForm.vue'
 
 import {useQuery} from '@tanstack/vue-query'
 import {migrationStatusQuery, useMigrationAuthMutation, useStartMigrationMutation} from '@/client/queries/migration'
@@ -269,7 +272,7 @@ watch(migrationRunning, async (running) => {
 	resultMessage.value?.$el?.focus()
 })
 
-async function migrate(credentialsConfig?: PlankaCredentials) {
+async function migrate(credentialsConfig?: MigrationCredentials) {
 	const provider = migrator.value.id
 	confirmedAgain.value = true
 	migrationError.value = ''

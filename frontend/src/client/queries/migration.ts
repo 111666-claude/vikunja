@@ -2,6 +2,7 @@ import {queryOptions, useMutation} from '@tanstack/vue-query'
 import {
 	migrationCsvStatus,
 	migrationMicrosoftTodoStatus,
+	migrationKaneoStatus,
 	migrationPlankaStatus,
 	migrationTicktickStatus,
 	migrationTodoistStatus,
@@ -13,6 +14,7 @@ import {
 	migrationMicrosoftTodoAuth,
 	migrationCsvMigrate,
 	migrationMicrosoftTodoMigrate,
+	migrationKaneoMigrate,
 	migrationPlankaMigrate,
 	migrationTicktickMigrate,
 	migrationTodoistMigrate,
@@ -36,6 +38,7 @@ import {taskKeys} from './tasks'
 const statusOperations = {
 	'csv': migrationCsvStatus,
 	'microsoft-todo': migrationMicrosoftTodoStatus,
+	'kaneo': migrationKaneoStatus,
 	'planka': migrationPlankaStatus,
 	'ticktick': migrationTicktickStatus,
 	'todoist': migrationTodoistStatus,
@@ -81,6 +84,7 @@ const oauthOperations = {
 	'microsoft-todo': migrationMicrosoftTodoMigrate,
 } satisfies Record<MigrationProviderOfKind<'oauth'>, unknown>
 const credentialsOperations = {
+	'kaneo': migrationKaneoMigrate,
 	'planka': migrationPlankaMigrate,
 } satisfies Record<MigrationProviderOfKind<'credentials'>, unknown>
 const csvOperations = {

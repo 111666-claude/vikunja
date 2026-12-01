@@ -12,6 +12,7 @@ import en from '@/i18n/lang/en.json'
 const sdk = vi.hoisted(() => ({
 	migrationWekanStatus: vi.fn(),
 	migrationPlankaStatus: vi.fn(),
+	migrationKaneoStatus: vi.fn(),
 	migrationTodoistStatus: vi.fn(),
 	migrationTodoistAuth: vi.fn(),
 	migrationTodoistMigrate: vi.fn(),
@@ -78,6 +79,7 @@ describe('MigrationHandler', () => {
 	it.each([
 		['wekan', sdk.migrationWekanStatus, 'x-button-stub'],
 		['planka', sdk.migrationPlankaStatus, 'migration-credentials-form-stub'],
+		['kaneo', sdk.migrationKaneoStatus, 'migration-credentials-form-stub'],
 		['todoist', sdk.migrationTodoistStatus, 'x-button-stub'],
 	])('keeps the %s action busy until the status read settles', async (service, statusOperation, action) => {
 		let settleStatus: (status: object) => void = () => {}
