@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,6 +174,16 @@ func TestKaneoPacingAndRetries(t *testing.T) {
 	_, err = c.workspaces(t.Context())
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 	require.Equal(t, 6, calls)
+}
+
+func TestKaneoEntityBudgetFollowsMaxItems(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "["+strings.Repeat("null,", 99)+"null]") })
+	var out []any
+	require.NoError(t, testClient(t, srv).get(t.Context(), "/", &out))
+	config.MigrationMaxItems.Set(1)
+	t.Cleanup(func() { config.MigrationMaxItems.Set(100000) })
+	var budgetErr *migration.ErrImportBudgetExceeded
+	require.ErrorAs(t, testClient(t, srv).get(t.Context(), "/", &out), &budgetErr)
 }
 
 func TestKaneoCredentialWaitEndsWithRequest(t *testing.T) {
