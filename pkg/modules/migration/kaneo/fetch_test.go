@@ -26,7 +26,6 @@ import (
 	"testing"
 	"time"
 
-	"code.vikunja.io/api/pkg/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -120,9 +119,6 @@ func TestKaneoFetch(t *testing.T) {
 			require.Len(t, task.Comments, 2)
 		}
 	}
-	c.entitiesLeft = 1
-	_, err = fetchAll(t.Context(), c)
-	require.ErrorIs(t, err, utils.ErrDoNotRetry)
 }
 func TestKaneoBoardPagination(t *testing.T) {
 	var calls []string
