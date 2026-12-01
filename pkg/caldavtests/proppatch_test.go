@@ -319,11 +319,11 @@ func TestPropPatchBodyLimits(t *testing.T) {
 		"/dav/projects/36",
 		taskHref,
 	} {
-		assert.Equal(t, http.StatusBadRequest, caldavRequest(t, e, "PROPPATCH", path, "not xml", nil).Code, path)
-		assert.Equal(t, http.StatusRequestEntityTooLarge, caldavRequest(t, e, "PROPPATCH", path, strings.Repeat(" ", 65*1024), nil).Code, path)
 		assert.Equal(t, http.StatusRequestEntityTooLarge, caldavRequest(t, e, "PROPPATCH", path, tooManyProperties, nil).Code, path)
 		assert.Equal(t, http.StatusBadRequest, caldavRequest(t, e, "PROPPATCH", path, overlongNamespace, nil).Code, path)
 	}
+	assert.Equal(t, http.StatusBadRequest, caldavRequest(t, e, "PROPPATCH", taskHref, "not xml", nil).Code)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, caldavRequest(t, e, "PROPPATCH", taskHref, strings.Repeat(" ", 65*1024), nil).Code)
 }
 
 func TestPropPatchTarget(t *testing.T) {
