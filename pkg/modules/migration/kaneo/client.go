@@ -46,8 +46,7 @@ type keyWindow struct {
 	last  time.Time
 }
 
-// Kaneo (apps/api/src/utils/api-key-usage.ts) resets a key's count only after a full window
-// without accepted requests, so a steady rate still runs into the limit.
+// Kaneo resets a key's count only after a full idle window (apps/api/src/utils/api-key-usage.ts), so a steady rate still hits it.
 var kaneoLimits = struct {
 	sync.Mutex
 	m      map[string]*keyWindow
@@ -140,7 +139,6 @@ func (c *client) wait(ctx context.Context) error {
 	for {
 		kaneoLimits.Lock()
 		now := c.now()
-		// Idle windows are equivalent to fresh ones, so pruning keeps the map bounded without changing limits.
 		if now.Sub(kaneoLimits.pruned) >= kaneoWindow {
 			for k, w := range kaneoLimits.m {
 				if now.Sub(w.last) >= kaneoWindow {
@@ -168,7 +166,6 @@ func (c *client) wait(ctx context.Context) error {
 	}
 }
 
-// block makes every client of this key wait out Kaneo's Retry-After.
 func (c *client) block(d time.Duration) {
 	kaneoLimits.Lock()
 	defer kaneoLimits.Unlock()

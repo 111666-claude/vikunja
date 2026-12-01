@@ -235,8 +235,9 @@ func TestKaneoEntityBudgetFollowsMaxItems(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "["+strings.Repeat("null,", 99)+"null]") })
 	var out []any
 	require.NoError(t, testClient(t, srv).get(t.Context(), "/", &out))
+	old := config.MigrationMaxItems.GetInt64()
+	t.Cleanup(func() { config.MigrationMaxItems.Set(old) })
 	config.MigrationMaxItems.Set(1)
-	t.Cleanup(func() { config.MigrationMaxItems.Set(100000) })
 	var budgetErr *migration.ErrImportBudgetExceeded
 	require.ErrorAs(t, testClient(t, srv).get(t.Context(), "/", &out), &budgetErr)
 }
