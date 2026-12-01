@@ -129,11 +129,11 @@ func propPatchCollection(c *echo.Context, u *user.User, t collectionTarget) erro
 	}
 
 	if color != nil {
-		access, err := caldavpkg.GetAccess(t.calendar, u)
+		can, err := caldavpkg.CanSetColor(t.calendar, u)
 		if err != nil {
 			return writeError(c, err)
 		}
-		if !access.SetColor {
+		if !can {
 			setStatus(results, http.StatusOK, http.StatusForbidden)
 		}
 	}

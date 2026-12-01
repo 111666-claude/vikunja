@@ -125,6 +125,20 @@ func describeUpdated(s *xorm.Session, cal Calendar, a web.Auth, tasksUpdated tim
 	}, nil
 }
 
+// CanSetColor answers ErrNotFound when the auth cannot read the calendar.
+func CanSetColor(cal Calendar, a web.Auth) (bool, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return canSetColor(s, cal, a)
+}
+
+func canSetColor(s *xorm.Session, cal Calendar, a web.Auth) (bool, error) {
+	if err := checkRead(s, cal, a); err != nil {
+		return false, err
+	}
+	return cal.CanUpdate(s, a)
+}
+
 // SetCalendarColor stores hex, six hex digits or empty to clear it, as the calendar's colour.
 func SetCalendarColor(ctx context.Context, cal Calendar, a web.Auth, hex string) error {
 	return handler.DoUpdate(ctx, &colorUpdate{
@@ -140,10 +154,7 @@ type colorUpdate struct {
 }
 
 func (u *colorUpdate) CanUpdate(s *xorm.Session, a web.Auth) (bool, error) {
-	if err := checkRead(s, u.cal, a); err != nil {
-		return false, err
-	}
-	return u.cal.CanUpdate(s, a)
+	return canSetColor(s, u.cal, a)
 }
 
 func (u *colorUpdate) Update(s *xorm.Session, a web.Auth) error {
