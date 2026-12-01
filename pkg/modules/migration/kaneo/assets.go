@@ -149,12 +149,15 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 		if migration.IsErrSpoolFailed(err) {
 			return "", err
 		}
-		if err == nil {
+		// Spool leaves empty files unregistered, so the insert would drop them.
+		if err == nil && attachment.File.Size > 0 {
 			file := attachment.File
 			file.Name = utils.TruncateUTF8(cmp.Or(file.Name, e.name, id), 255)
 			if file.Mime == "" || file.Mime == "application/octet-stream" {
 				file.Mime = cmp.Or(e.mime, file.Mime)
 			}
+		} else {
+			attachment = nil
 		}
 		a.c.assets[id] = attachment
 	}
