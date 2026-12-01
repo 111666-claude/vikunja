@@ -36,7 +36,9 @@ func TestReportCalendarQuery(t *testing.T) {
 
 		rec := caldavREPORT(t, e, "/dav/projects/36", ReportCalendarQuery)
 
+		require.Equal(t, 207, rec.Code, "Body:\n%s", rec.Body.String())
 		ms := parseMultistatus(t, rec)
+		require.Len(t, ms.Responses, len(project36TaskTitles))
 		for i, r := range ms.Responses {
 			prop := getSuccessfulProp(t, r)
 			assert.NotEmpty(t, prop.CalendarData,
@@ -59,9 +61,7 @@ func TestReportCalendarQuery(t *testing.T) {
 
 		rec := caldavREPORT(t, e, "/dav/projects/99999", ReportCalendarQuery)
 
-		// Should be 404 or similar error, not 200/207
-		assert.NotEqual(t, 207, rec.Code,
-			"REPORT on nonexistent project should not return 207")
+		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
 	t.Run("calendar-query on project 38 returns correct task count", func(t *testing.T) {
@@ -100,47 +100,6 @@ func TestReportCalendarMultiget(t *testing.T) {
 	// "The CALDAV:calendar-multiget REPORT is used to retrieve specific
 	//  calendar object resources from within a collection."
 
-	t.Run("calendar-multiget returns requested tasks", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Request two specific tasks from project 36
-		body := ReportCalendarMultiget(
-			"/dav/projects/36/uid-caldav-test.ics",
-			"/dav/projects/36/uid-caldav-test-parent-task.ics",
-		)
-
-		rec := caldavREPORT(t, e, "/dav/projects/36", body)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-
-		assert.Len(t, ms.Responses, 2,
-			"Should return exactly the 2 requested tasks")
-	})
-
-	t.Run("calendar-multiget returns calendar-data for each task", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		body := ReportCalendarMultiget(
-			"/dav/projects/36/uid-caldav-test.ics",
-		)
-
-		rec := caldavREPORT(t, e, "/dav/projects/36", body)
-
-		assertResponseStatus(t, rec, 207)
-		ms := parseMultistatus(t, rec)
-		require.Len(t, ms.Responses, 1)
-
-		prop := getSuccessfulProp(t, ms.Responses[0])
-		assert.NotEmpty(t, prop.CalendarData, "Should include calendar-data")
-		assert.NotEmpty(t, prop.GetETag, "Should include ETag")
-
-		// Verify the returned data matches the requested task
-		cal := parseICalFromString(t, prop.CalendarData)
-		vtodo := getVTodo(t, cal)
-		assert.Equal(t, "uid-caldav-test", getVTodoProperty(vtodo, ics.ComponentPropertyUniqueId))
-	})
-
 	t.Run("calendar-multiget with empty href list returns empty", func(t *testing.T) {
 		e := setupTestEnv(t)
 
@@ -148,9 +107,8 @@ func TestReportCalendarMultiget(t *testing.T) {
 
 		rec := caldavREPORT(t, e, "/dav/projects/36", body)
 
-		// Should return 207 with no responses, or possibly an error
-		assert.True(t, rec.Code == 207 || rec.Code >= 400,
-			"Empty multiget should return 207 (empty) or an error, got %d", rec.Code)
+		require.Equal(t, 207, rec.Code, "Body:\n%s", rec.Body.String())
+		assertDAVResponses(t, rec, nil)
 	})
 
 	t.Run("calendar-multiget ETags match PROPFIND ETags", func(t *testing.T) {
@@ -221,6 +179,11 @@ func TestReportCalendarMultigetMissingAndForeignHrefs(t *testing.T) {
 	))
 
 	require.Equal(t, 207, rec.Code, "Body:\n%s", rec.Body.String())
+	for _, r := range parseDAVResponses(t, rec) {
+		if r.Href == taskHref {
+			assert.Contains(t, r.Propstats[200][calName("calendar-data")].Text, "UID:uid-caldav-test\n")
+		}
+	}
 	assertDAVResponses(t, rec, []expectedDAVResponse{
 		{
 			href: taskHref,
