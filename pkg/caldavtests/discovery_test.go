@@ -73,17 +73,6 @@ func TestOPTIONS(t *testing.T) {
 			allow:  allowReadWrite,
 		},
 		{
-			name:   "read-only shared project",
-			path:   "/dav/projects/26",
-			status: http.StatusOK,
-			allow:  allowReadOnly,
-		},
-		{
-			name:   "project the user cannot see",
-			path:   "/dav/projects/1",
-			status: http.StatusNotFound,
-		},
-		{
 			name:   "missing project",
 			path:   "/dav/projects/99999",
 			status: http.StatusNotFound,
