@@ -292,6 +292,8 @@ func TestAccessForeignPrincipal(t *testing.T) {
 		"/dav/principals/user1/",
 		"/dav/principals/does-not-exist/",
 		"/dav/principals/user15/sub/",
+		"/dav/principals/",
+		"/dav/principals/user15x",
 	} {
 		rec := caldavPROPFIND(t, e, path, "0", PropfindDiscoveryProps)
 		assert.Equal(t, http.StatusNotFound, rec.Code, "PROPFIND %s", path)

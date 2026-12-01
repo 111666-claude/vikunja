@@ -365,6 +365,7 @@ func assertResponseStatus(t *testing.T, rec *httptest.ResponseRecorder, expected
 func assertDAVError(t *testing.T, rec *httptest.ResponseRecorder, precondition xml.Name) {
 	t.Helper()
 	require.Equal(t, http.StatusForbidden, rec.Code, "Body:\n%s", rec.Body.String())
+	assert.Equal(t, "application/xml; charset=utf-8", rec.Header().Get("Content-Type"))
 	var body struct {
 		XMLName xml.Name  `xml:"DAV: error"`
 		Failed  []xmlNode `xml:",any"`

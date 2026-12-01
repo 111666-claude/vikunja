@@ -79,6 +79,11 @@ func TestOPTIONS(t *testing.T) {
 		},
 		// TaskHandler has no OPTIONS special case, so the collection's restrictions do not apply.
 		{
+			name:   "missing saved filter",
+			path:   "/dav/projects/-999",
+			status: http.StatusNotFound,
+		},
+		{
 			name:   "task in read-only shared project",
 			path:   "/dav/projects/26/any.ics",
 			status: http.StatusOK,
