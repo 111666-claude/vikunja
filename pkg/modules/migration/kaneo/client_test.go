@@ -88,7 +88,6 @@ func TestKaneoRateLimits(t *testing.T) {
 		want    time.Duration
 	}{
 		{"retry after", http.Header{"Retry-After": {"7"}}, 7 * time.Second},
-		{"reset", http.Header{"X-Ratelimit-Reset": {"1011"}}, 11 * time.Second},
 		{"clamp", http.Header{"Retry-After": {"31536000"}}, time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,24 +142,18 @@ func TestKaneoHeaderlessRateLimitFails(t *testing.T) {
 	require.False(t, slept)
 }
 
-func TestKaneoPacingAndRetries(t *testing.T) {
+func TestKaneoRetries(t *testing.T) {
 	status := 200
 	calls := 0
 	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls++
-		if calls == 1 {
-			w.Header().Set("X-RateLimit-Remaining", "0")
-			w.Header().Set("X-RateLimit-Reset", "1013")
-		}
 		w.WriteHeader(status)
 		fmt.Fprint(w, "[]")
 	})
 	c, err := newClient(srv.URL, "key")
 	require.NoError(t, err)
-	now := time.Unix(1000, 0)
-	c.now = func() time.Time { return now }
 	var waits []time.Duration
-	c.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
+	c.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
 	_, err = c.workspaces(t.Context())
 	require.NoError(t, err)
 	status = 503
@@ -169,11 +162,34 @@ func TestKaneoPacingAndRetries(t *testing.T) {
 	require.ErrorAs(t, err, &upstream)
 	require.Equal(t, 503, upstream.StatusCode)
 	require.Equal(t, 5, calls)
-	require.Equal(t, 13*time.Second, waits[0])
+	require.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}, waits)
 	status = 401
 	_, err = c.workspaces(t.Context())
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 	require.Equal(t, 6, calls)
+}
+
+func TestKaneoClientsShareKeyLimit(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "[]") })
+	now := time.Unix(1000, 0)
+	var waits []time.Duration
+	clients := make([]*client, 2)
+	for i := range clients {
+		c, err := newClient(srv.URL, "key")
+		require.NoError(t, err)
+		c.now = func() time.Time { return now }
+		c.sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil }
+		clients[i] = c
+	}
+	// One request per second never lets Kaneo's window go idle, so the count never resets.
+	for range 100 {
+		_, err := clients[0].workspaces(t.Context())
+		require.NoError(t, err)
+		now = now.Add(time.Second)
+	}
+	_, err := clients[1].workspaces(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []time.Duration{59 * time.Second}, waits)
 }
 
 func TestKaneoEntityBudgetFollowsMaxItems(t *testing.T) {

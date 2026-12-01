@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/log"
@@ -34,10 +35,28 @@ import (
 	"code.vikunja.io/api/pkg/utils"
 )
 
+// Kaneo's per-API-key limit: apiKey rateLimit in apps/api/src/auth.ts.
+const (
+	kaneoLimit  = 100
+	kaneoWindow = time.Minute
+)
+
+type keyWindow struct {
+	count int
+	last  time.Time
+}
+
+// Kaneo (apps/api/src/utils/api-key-usage.ts) resets a key's count only after a full window
+// without accepted requests, so a steady rate still runs into the limit.
+var kaneoLimits = struct {
+	sync.Mutex
+	m map[string]*keyWindow
+}{m: map[string]*keyWindow{}}
+
 type client struct {
 	now            func() time.Time
 	sleep          func(context.Context, time.Duration) error
-	next           time.Time
+	limitKey       string
 	baseURL, token string
 	assetPath      string
 	http           *http.Client
@@ -62,7 +81,7 @@ func newClient(rawURL, token string) (*client, error) {
 	hc := utils.NewSSRFSafeHTTPClient()
 	hc.CheckRedirect = migration.RedirectPolicy(u)
 	// The recorded fixtures decode 72 entities for 87 items; 4 per item leaves headroom (a comment alone is 2).
-	return &client{now: time.Now, sleep: sleepContext, baseURL: u.String(), assetPath: u.Path + "/asset/", token: token, http: hc, budget: migration.NewImportBudget(4<<20, 128<<20, migration.MaxItems()*4)}, nil
+	return &client{now: time.Now, sleep: sleepContext, limitKey: utils.Sha256Hex(u.String() + "\x00" + token), baseURL: u.String(), assetPath: u.Path + "/asset/", token: token, http: hc, budget: migration.NewImportBudget(4<<20, 128<<20, migration.MaxItems()*4)}, nil
 }
 
 func (c *client) request(ctx context.Context, path string) (*http.Response, error) {
@@ -72,12 +91,9 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 	}
 	req.Header.Set("X-Api-Key", c.token)
 	for failures, throttled := 0, 0; ; {
-		if d := c.next.Sub(c.now()); d > 0 {
-			if err := c.sleep(ctx, d); err != nil {
-				return nil, err
-			}
+		if err := c.wait(ctx); err != nil {
+			return nil, err
 		}
-		c.next = c.now().Add(time.Minute / 100)
 		resp, err := c.http.Do(req) //nolint:gosec // Uses the SSRF-safe transport.
 		if err != nil {
 			if ctx.Err() != nil {
@@ -91,36 +107,73 @@ func (c *client) request(ctx context.Context, path string) (*http.Response, erro
 			}
 			return nil, ErrUnreachable
 		}
-		if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("X-RateLimit-Remaining") == "0" {
-			delay, ok := rateDelay(resp.Header, c.now())
-			if resp.StatusCode == http.StatusTooManyRequests {
-				throttled++
-				if !ok || throttled > 5 {
-					resp.Body.Close()
-					return nil, migration.NewErrUpstreamRequestFailed("kaneo", http.StatusTooManyRequests, "")
-				}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			resp.Body.Close()
+			throttled++
+			delay, ok := rateDelay(resp.Header)
+			if !ok || throttled > 5 {
+				return nil, migration.NewErrUpstreamRequestFailed("kaneo", http.StatusTooManyRequests, "")
 			}
 			log.Debugf("[Kaneo Migration] Rate limit reached, waiting %s", delay)
-			c.next = c.now().Add(delay)
+			if err := c.sleep(ctx, delay); err != nil {
+				return nil, err
+			}
+			continue
 		}
+		c.touch()
 		if resp.StatusCode == http.StatusOK {
 			return resp, nil
 		}
 		resp.Body.Close()
 		switch {
-		case resp.StatusCode == http.StatusTooManyRequests:
-			continue
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 			return nil, ErrInvalidCredentials
 		case resp.StatusCode >= 500 && failures < 3:
-			delay := time.Second << failures
-			failures++
-			if retry := c.now().Add(delay); retry.After(c.next) {
-				c.next = retry
+			if err := c.sleep(ctx, time.Second<<failures); err != nil {
+				return nil, err
 			}
+			failures++
 		default:
 			return nil, migration.NewErrUpstreamRequestFailed("kaneo", resp.StatusCode, "")
 		}
+	}
+}
+
+func (c *client) wait(ctx context.Context) error {
+	for {
+		kaneoLimits.Lock()
+		now := c.now()
+		// Idle windows are equivalent to fresh ones, so pruning keeps the map bounded without changing limits.
+		for k, w := range kaneoLimits.m {
+			if now.Sub(w.last) >= kaneoWindow {
+				delete(kaneoLimits.m, k)
+			}
+		}
+		w := kaneoLimits.m[c.limitKey]
+		if w == nil {
+			w = &keyWindow{}
+			kaneoLimits.m[c.limitKey] = w
+		}
+		if w.count < kaneoLimit {
+			w.count++
+			w.last = now
+			kaneoLimits.Unlock()
+			return nil
+		}
+		d := w.last.Add(kaneoWindow).Sub(now)
+		kaneoLimits.Unlock()
+		if err := c.sleep(ctx, d); err != nil {
+			return err
+		}
+	}
+}
+
+// touch moves the window anchor to the response, which is never earlier than Kaneo's own anchor.
+func (c *client) touch() {
+	kaneoLimits.Lock()
+	defer kaneoLimits.Unlock()
+	if w := kaneoLimits.m[c.limitKey]; w != nil {
+		w.last = c.now()
 	}
 }
 
@@ -135,17 +188,12 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func rateDelay(h http.Header, now time.Time) (delay time.Duration, fromHeader bool) {
-	if n, err := strconv.ParseInt(h.Get("Retry-After"), 10, 64); err == nil && n > 0 {
-		return time.Duration(min(n, int64(60))) * time.Second, true
+func rateDelay(h http.Header) (time.Duration, bool) {
+	n, err := strconv.ParseInt(h.Get("Retry-After"), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
 	}
-	if date, err := http.ParseTime(h.Get("Retry-After")); err == nil && date.After(now) {
-		return min(date.Sub(now), time.Minute), true
-	}
-	if n, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil && n > now.Unix() {
-		return min(time.Unix(n, 0).Sub(now), time.Minute), true
-	}
-	return time.Minute, false
+	return time.Duration(min(n, int64(kaneoWindow/time.Second))) * time.Second, true
 }
 
 func (c *client) get(ctx context.Context, path string, out any) error {
