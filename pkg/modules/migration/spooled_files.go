@@ -98,7 +98,7 @@ func (s *SpooledFiles) spool(name, mime string, write func(io.Writer) (int64, er
 	return attachment, nil
 }
 
-// Share returns another attachment backed by the same spooled file, for attaching it to one more task.
+// Share needs its own attachment because the spool is keyed by pointer; the file goes away once every copy is closed.
 func (s *SpooledFiles) Share(attachment *models.TaskAttachment) *models.TaskAttachment {
 	shared := &models.TaskAttachment{File: &files.File{
 		Name: attachment.File.Name,
