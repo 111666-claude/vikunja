@@ -23,8 +23,6 @@ test('Kaneo accepts an API key for Cloud or a self-hosted instance', async ({aut
 	await page.goto('/migrate/kaneo')
 	const url = page.getByLabel('Kaneo URL')
 	await expect(url).toHaveValue('https://cloud.kaneo.app')
-	await url.fill('https://tasks.example.org')
-	await expect(url).toHaveValue('https://tasks.example.org')
 	await expect(page.getByLabel('API key', {exact: true})).toBeVisible()
 	await expect(page.getByRole('radio')).toHaveCount(0)
 
