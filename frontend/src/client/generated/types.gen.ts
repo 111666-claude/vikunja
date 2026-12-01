@@ -1270,11 +1270,11 @@ export type MigrationCredentialsBody = {
      */
     readonly $schema?: string;
     /**
-     * The password to log in with. For Planka password login.
+     * The password to log in with. Only used when no token is given.
      */
     password?: string;
     /**
-     * An API key or access token for the instance. Required for Kaneo.
+     * An API key or access token for the instance. Alternative to username and password.
      */
     token?: string;
     /**
@@ -1282,7 +1282,7 @@ export type MigrationCredentialsBody = {
      */
     url?: string;
     /**
-     * The username or email to log in with. For Planka password login.
+     * The username or email to log in with. Only used when no token is given.
      */
     username?: string;
 };
@@ -1311,6 +1311,21 @@ export type MigrationStartedBodyBody = {
      * A confirmation message.
      */
     readonly message?: string;
+};
+
+export type MigrationTokenBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * An API key or access token for the instance.
+     */
+    token: string;
+    /**
+     * The base url of the instance to import from.
+     */
+    url?: string;
 };
 
 export type OpenIdAuthInfo = {
@@ -4685,11 +4700,11 @@ export type LoginWritable = {
 
 export type MigrationCredentialsBodyWritable = {
     /**
-     * The password to log in with. For Planka password login.
+     * The password to log in with. Only used when no token is given.
      */
     password?: string;
     /**
-     * An API key or access token for the instance. Required for Kaneo.
+     * An API key or access token for the instance. Alternative to username and password.
      */
     token?: string;
     /**
@@ -4697,7 +4712,7 @@ export type MigrationCredentialsBodyWritable = {
      */
     url?: string;
     /**
-     * The username or email to log in with. For Planka password login.
+     * The username or email to log in with. Only used when no token is given.
      */
     username?: string;
 };
@@ -4711,6 +4726,17 @@ export type MigrationMigrateBodyWritable = {
      * The state the service handed back to the callback. It is single-use, expires after 10 minutes and only works for the user who requested the auth url.
      */
     state?: string;
+};
+
+export type MigrationTokenBodyWritable = {
+    /**
+     * An API key or access token for the instance.
+     */
+    token: string;
+    /**
+     * The base url of the instance to import from.
+     */
+    url?: string;
 };
 
 export type OverviewWritable = {
@@ -7314,7 +7340,7 @@ export type MigrationCsvStatusResponses = {
 export type MigrationCsvStatusResponse = MigrationCsvStatusResponses[keyof MigrationCsvStatusResponses];
 
 export type MigrationKaneoMigrateData = {
-    body: MigrationCredentialsBodyWritable;
+    body: MigrationTokenBodyWritable;
     path?: never;
     query?: never;
     url: '/migration/kaneo/migrate';

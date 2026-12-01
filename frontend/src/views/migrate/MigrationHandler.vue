@@ -281,7 +281,10 @@ async function migrate(credentialsConfig?: MigrationCredentials) {
 			const file = uploadInput.value?.files?.[0]
 			if (!file) return
 			await startMigration.mutateAsync({kind: 'file', provider, file})
-		} else if (isMigratorOfKind(provider, 'credentials')) {
+		} else if (provider === 'kaneo') {
+			if (!credentialsConfig || !('token' in credentialsConfig)) return
+			await startMigration.mutateAsync({kind: 'credentials', provider, body: credentialsConfig})
+		} else if (provider === 'planka') {
 			if (!credentialsConfig) return
 			await startMigration.mutateAsync({kind: 'credentials', provider, body: credentialsConfig})
 		} else if (isMigratorOfKind(provider, 'oauth')) {

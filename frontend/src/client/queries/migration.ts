@@ -27,6 +27,7 @@ import {
 import type {
 	MigrationCredentialsBodyWritable,
 	MigrationMigrateBodyWritable,
+	MigrationTokenBodyWritable,
 	MigrationCsvMigrateData,
 	MigrationCsvPreviewData,
 } from '@/client/generated'
@@ -83,10 +84,6 @@ const oauthOperations = {
 	'trello': migrationTrelloMigrate,
 	'microsoft-todo': migrationMicrosoftTodoMigrate,
 } satisfies Record<MigrationProviderOfKind<'oauth'>, unknown>
-const credentialsOperations = {
-	'kaneo': migrationKaneoMigrate,
-	'planka': migrationPlankaMigrate,
-} satisfies Record<MigrationProviderOfKind<'credentials'>, unknown>
 const csvOperations = {
 	'csv': migrationCsvMigrate,
 } satisfies Record<MigrationProviderOfKind<'csv'>, unknown>
@@ -103,8 +100,13 @@ export type StartMigrationInput =
 	}
 	| {
 		kind: 'credentials',
-		provider: MigrationProviderOfKind<'credentials'>,
+		provider: 'planka',
 		body: MigrationCredentialsBodyWritable,
+	}
+	| {
+		kind: 'credentials',
+		provider: 'kaneo',
+		body: MigrationTokenBodyWritable,
 	}
 	| {
 		kind: 'csv',
@@ -117,7 +119,9 @@ export function startMigrationMutationOptions() {
 			switch (input.kind) {
 				case 'file': return (await fileOperations[input.provider]({body: {import: input.file}})).data
 				case 'oauth': return (await oauthOperations[input.provider]({body: input.body})).data
-				case 'credentials': return (await credentialsOperations[input.provider]({body: input.body})).data
+				case 'credentials': return input.provider === 'kaneo'
+					? (await migrationKaneoMigrate({body: input.body})).data
+					: (await migrationPlankaMigrate({body: input.body})).data
 				case 'csv': return (await csvOperations[input.provider]({body: input.body})).data
 			}
 		},
