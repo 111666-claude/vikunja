@@ -1325,7 +1325,7 @@ export type MigrationTokenBody = {
     /**
      * The base url of the instance to import from.
      */
-    url?: string;
+    url: string;
 };
 
 export type OpenIdAuthInfo = {
@@ -4736,7 +4736,7 @@ export type MigrationTokenBodyWritable = {
     /**
      * The base url of the instance to import from.
      */
-    url?: string;
+    url: string;
 };
 
 export type OverviewWritable = {

@@ -33,8 +33,9 @@ type migrationCredentialsBody struct {
 	Password string `json:"password,omitempty" doc:"The password to log in with. Only used when no token is given."`
 }
 
+// migrationTokenBody is the request body for migrators that authenticate with an API key only.
 type migrationTokenBody struct {
-	URL   string `json:"url" doc:"The base url of the instance to import from."`
+	URL   string `json:"url" required:"true" doc:"The base url of the instance to import from."`
 	Token string `json:"token" required:"true" doc:"An API key or access token for the instance."`
 }
 
