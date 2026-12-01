@@ -217,7 +217,7 @@ const migrationRunning = computed(() => {
 		&& parseDateOrNull(status.data.value?.finished_at) === null
 })
 const previousMigrationFinishedAt = computed(() => {
-	if (confirmedAgain.value || startedHere.value || migrator.value.kind === 'file') return null
+	if (confirmedAgain.value || startedHere.value || migrator.value.kind === 'file' || status.data.value?.error_kind) return null
 	return parseDateOrNull(status.data.value?.finished_at)
 })
 useTitle(() => t('migrate.titleService', {name: migrator.value.name}))

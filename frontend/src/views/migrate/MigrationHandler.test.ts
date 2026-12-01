@@ -103,6 +103,20 @@ describe('MigrationHandler', () => {
 		expect(wrapper.find(action).attributes('loading')).toBe('false')
 	})
 
+	it('offers the form again after a failed migration', async () => {
+		sdk.migrationPlankaStatus.mockResolvedValue({data: {started_at: '2026-01-01T00:00:00Z', finished_at: '2026-01-01T00:01:00Z', error_kind: 'credentials'}})
+		wrapper = mount(MigrationHandler, {
+			props: {service: 'planka'},
+			global: {
+				plugins: [i18n, [VueQueryPlugin, {queryClient}]],
+				stubs: {MigrationCredentialsForm: true},
+			},
+		})
+		await flushPromises()
+
+		expect(wrapper.find('migration-credentials-form-stub').exists()).toBe(true)
+	})
+
 	it('hands the callback state back with the code', async () => {
 		sdk.migrationTodoistStatus.mockResolvedValue({data: {}})
 		sdk.migrationTodoistAuth.mockResolvedValue({data: {url: 'https://todoist.example/auth'}})
