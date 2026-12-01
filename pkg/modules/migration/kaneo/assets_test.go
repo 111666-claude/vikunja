@@ -63,3 +63,11 @@ func TestKaneoAssets(t *testing.T) {
 	require.Equal(t, "application/pdf", result.Attachments[1].File.Mime)
 	require.Equal(t, []byte("%PDF-document"), result.Attachments[1].File.FileContent)
 }
+
+func TestKaneoAssetBudget(t *testing.T) {
+	c := testClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "more than five bytes") }))
+	c.assetBytes = maxAssetBytes - 5
+	in := &task{ID: "a", Title: "Post", Description: "![file](/api/asset/pic)"}
+	_, err := convert([]workspace{{Name: "w", Projects: []project{{Tasks: []*task{in}}}}}, c.download)
+	require.ErrorIs(t, err, errBudget)
+}

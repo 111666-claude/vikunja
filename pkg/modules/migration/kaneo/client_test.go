@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/modules/migration"
 
 	"code.vikunja.io/api/pkg/utils"
@@ -175,4 +176,17 @@ func TestKaneoCredentialWaitEndsWithRequest(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("credential check kept waiting after cancellation")
 	}
+}
+
+func TestKaneoConnectionErrors(t *testing.T) {
+	srv := serve(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected request") })
+	m := Migrator{URL: srv.URL, Token: "key"}
+	old := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
+	t.Cleanup(func() { config.OutgoingRequestsAllowNonRoutableIPs.Set(old) })
+	config.OutgoingRequestsAllowNonRoutableIPs.Set(false)
+	require.ErrorIs(t, m.CheckCredentials(t.Context()), ErrHostNotAllowed)
+
+	srv.Close()
+	config.OutgoingRequestsAllowNonRoutableIPs.Set(true)
+	require.ErrorIs(t, m.CheckCredentials(t.Context()), ErrUnreachable)
 }
