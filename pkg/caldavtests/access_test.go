@@ -61,7 +61,7 @@ var (
 		report:          207,
 		options:         200,
 		allowTask:       allowReadWrite,
-		allowCollection: allowCollectionReadWrite,
+		allowCollection: allowCollectionWithColor,
 		putUpdate:       204,
 		putCreate:       201,
 		del:             204,

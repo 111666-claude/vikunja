@@ -34,6 +34,7 @@ const (
 	allowReadOnly = "GET, HEAD, OPTIONS, PROPFIND, REPORT"
 	// DELETE of a collection is refused; PROPPATCH only where calendar-color can be set.
 	allowCollectionReadWrite = "GET, HEAD, PUT, OPTIONS, PROPFIND, REPORT"
+	allowCollectionWithColor = "GET, HEAD, PUT, OPTIONS, PROPFIND, PROPPATCH, REPORT"
 	allowTaskReadWrite       = "GET, HEAD, PUT, DELETE, OPTIONS, PROPFIND, REPORT"
 )
 
@@ -59,6 +60,8 @@ func allowed(u *user.User, t target) (string, error) {
 		switch {
 		case err != nil:
 			return "", err
+		case access.WriteObjects && access.SetColor:
+			return allowCollectionWithColor, nil
 		case access.WriteObjects:
 			return allowCollectionReadWrite, nil
 		}

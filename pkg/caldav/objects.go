@@ -112,6 +112,7 @@ func CheckRead(cal Calendar, a web.Auth) error {
 // Advertising writes that always fail has clients retry them forever.
 type Access struct {
 	WriteObjects bool
+	SetColor     bool
 }
 
 // GetAccess answers ErrNotFound when the auth cannot read the calendar.
@@ -125,8 +126,13 @@ func GetAccess(cal Calendar, a web.Auth) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
+	setColor, err := cal.CanUpdate(s, a)
+	if err != nil {
+		return Access{}, err
+	}
 	return Access{
 		WriteObjects: writeObjects,
+		SetColor:     setColor,
 	}, nil
 }
 
