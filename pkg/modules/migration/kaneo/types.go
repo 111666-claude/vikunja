@@ -16,9 +16,58 @@
 
 package kaneo
 
+import "time"
+
 type workspace struct {
+	Projects    []project `json:"-"`
 	ID          string
 	Name        string
 	Description string
 	Slug        string
 }
+
+type project struct {
+	ID, Name, Description string
+	ArchivedAt            time.Time
+	Columns               []column   `json:"-"`
+	Tasks                 []*task    `json:"-"`
+	Relations             []relation `json:"-"`
+}
+type boardPage struct {
+	Data struct {
+		Columns                     []column
+		PlannedTasks, ArchivedTasks []*task
+	}
+	Pagination struct{ TotalPages, RelatedTotalPages int }
+}
+type column struct {
+	Slug, Name string
+	Position   int
+	IsFinal    bool
+	Tasks      []*task
+}
+type task struct {
+	ID, Title, Description, Priority, Status string
+	DescriptionDeferred                      bool
+	Position                                 int
+	StartDate, DueDate, CreatedAt            time.Time
+	Recurrence                               recurrence
+	Labels                                   []label
+	ExternalLinks                            []externalLink
+	Comments                                 []comment    `json:"-"`
+	Fields                                   []fieldValue `json:"-"`
+}
+type recurrence struct {
+	Frequency string
+	Interval  int
+	Weekdays  []int
+}
+type label struct{ ID, Name, Color string }
+type externalLink struct{ ID, Title, URL string }
+type comment struct {
+	Content              string
+	CreatedAt, UpdatedAt time.Time
+	User                 struct{ Name string }
+}
+type fieldValue struct{ TaskID, FieldName, Value string }
+type relation struct{ SourceTaskID, TargetTaskID, RelationType string }

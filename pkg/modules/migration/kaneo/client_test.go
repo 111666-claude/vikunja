@@ -117,7 +117,7 @@ func TestKaneoRateLimits(t *testing.T) {
 func TestKaneoPacingAndRetries(t *testing.T) {
 	status := 200
 	calls := 0
-	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		if calls == 1 {
 			w.Header().Set("X-RateLimit-Remaining", "0")
