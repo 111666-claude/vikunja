@@ -36,7 +36,7 @@ func (m *Migrator) CheckCredentials(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Bound each probe while allowing a full rate-limit window between attempts.
+	// Caps each probe, not the rate-limit waits between them.
 	if c.http.Timeout == 0 || c.http.Timeout > 15*time.Second {
 		c.http.Timeout = 15 * time.Second
 	}

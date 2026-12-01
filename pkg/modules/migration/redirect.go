@@ -25,8 +25,7 @@ import (
 
 const maxRedirects = 10
 
-// RedirectPolicy keeps credentials on the origin: go replays API key headers, cookies and request
-// bodies on redirects, so refuse another host and refuse dropping out of https.
+// RedirectPolicy refuses cross-host and https-downgrade redirects, since go replays credentials on them.
 func RedirectPolicy(origin *url.URL) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if !SameHost(req.URL, origin) {
