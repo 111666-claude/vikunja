@@ -59,18 +59,20 @@ var (
 	homeSetOptions  = handle(resolveHomeSet, serveOptions)
 	homeSetPropfind = handle(resolveHomeSet, propfindHomeSet)
 
-	collectionOptions  = handle(resolveCollection, serveOptions)
-	collectionGet      = handle(resolveCollection, getCollection)
-	collectionPut      = handle(resolveCollection, putCollection)
-	collectionPropfind = handle(resolveCollection, propfindCollection)
-	collectionReport   = handle(resolveCollection, reportCollection)
+	collectionOptions   = handle(resolveCollection, serveOptions)
+	collectionGet       = handle(resolveCollection, getCollection)
+	collectionPut       = handle(resolveCollection, putCollection)
+	collectionPropfind  = handle(resolveCollection, propfindCollection)
+	collectionPropPatch = handle(resolveCollection, propPatchCollection)
+	collectionReport    = handle(resolveCollection, reportCollection)
 
-	taskOptions  = handle(resolveTask, serveOptions)
-	taskGet      = handle(resolveTask, getTask)
-	taskPut      = handle(resolveTask, putTask)
-	taskDelete   = handle(resolveTask, deleteTask)
-	taskPropfind = handle(resolveTask, propfindTask)
-	taskReport   = handle(resolveTask, reportTask)
+	taskOptions   = handle(resolveTask, serveOptions)
+	taskGet       = handle(resolveTask, getTask)
+	taskPut       = handle(resolveTask, putTask)
+	taskDelete    = handle(resolveTask, deleteTask)
+	taskPropfind  = handle(resolveTask, propfindTask)
+	taskPropPatch = handle(resolveTask, propPatchTask)
+	taskReport    = handle(resolveTask, reportTask)
 )
 
 func handle[T target](resolve func(*echo.Context, *user.User) (T, error), serve func(*echo.Context, *user.User, T) error) echo.HandlerFunc {
@@ -187,14 +189,6 @@ func ProjectHandler(c *echo.Context) error {
 		storage.task = parsed.Task
 	}
 
-	// caldav-go has no PROPPATCH dispatch case and falls back to a blanket 501;
-	// intercept it here, same as the sync-collection REPORT above. The home-set
-	// root (project.ID == 0) still falls through to that 501, unhandled for now.
-	if c.Request().Method == "PROPPATCH" && storage.project.ID != 0 {
-		log.Debugf("[CALDAV] PROPPATCH for project %d by user %s", storage.project.ID, u.Username)
-		return handlePropPatch(c, string(body), storage.project, u, propPatchCollection)
-	}
-
 	// caldav-go advertises PUT and DELETE unconditionally; a collection the user cannot
 	// write to always answers those with 403, so clients would retry forever.
 	if c.Request().Method == http.MethodOptions && storage.project.ID != 0 {
@@ -236,30 +230,6 @@ func ProjectHandler(c *echo.Context) error {
 // TaskHandler is the handler which manages updating/deleting a single task
 func TaskHandler(c *echo.Context) error {
 	project, err := getProjectFromParam(c)
-
-	// A task resource has no settable properties; it gets a 207 refusal
-	// rather than caldav-go's blanket 501 (see ProjectHandler).
-	if c.Request().Method == "PROPPATCH" {
-		if err != nil && models.IsErrProjectDoesNotExist(err) {
-			return c.String(http.StatusNotFound, "Project not found")
-		}
-		if err != nil {
-			return err
-		}
-
-		u, err := getBasicAuthUserFromContext(c)
-		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "Internal server error").Wrap(err)
-		}
-
-		body, err := io.ReadAll(c.Request().Body)
-		if err != nil {
-			return echo.NewHTTPError(http.StatusBadRequest, "Could not read request body").Wrap(err)
-		}
-		c.Request().Body = io.NopCloser(bytes.NewBuffer(body))
-
-		return handlePropPatch(c, string(body), project, u, propPatchTask)
-	}
 
 	if err != nil {
 		return err

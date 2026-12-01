@@ -17,13 +17,363 @@
 package caldavtests
 
 import (
+	"encoding/xml"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
+	"code.vikunja.io/api/pkg/models"
+
+	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+var (
+	calendarColor = xml.Name{
+		Space: "http://apple.com/ns/ical/",
+		Local: "calendar-color",
+	}
+	calendarOrder = xml.Name{
+		Space: "http://apple.com/ns/ical/",
+		Local: "calendar-order",
+	}
+)
+
+const proppatchDisplayName = `<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><D:displayname>x</D:displayname></D:prop></D:set></D:propertyupdate>`
+
+// What iOS Reminders sends for every list on launch.
+const proppatchIOSColor = `<A:propertyupdate xmlns:A="DAV:"><A:set><A:prop>` +
+	`<D:calendar-color xmlns:D="http://apple.com/ns/ical/" symbolic-color="custom">#007AFF</D:calendar-color>` +
+	`</A:prop></A:set></A:propertyupdate>`
+
+const proppatchRemoveColor = `<A:propertyupdate xmlns:A="DAV:"><A:remove><A:prop>` +
+	`<D:calendar-color xmlns:D="http://apple.com/ns/ical/"/>` +
+	`</A:prop></A:remove></A:propertyupdate>`
+
+func proppatchColor(value string) string {
+	return `<A:propertyupdate xmlns:A="DAV:"><A:set><A:prop>` +
+		`<D:calendar-color xmlns:D="http://apple.com/ns/ical/">` + value + `</D:calendar-color>` +
+		`</A:prop></A:set></A:propertyupdate>`
+}
+
+type propStatus struct {
+	name   xml.Name
+	status int
+}
+
+// proppatch answers the href of the one response and its properties in the order answered.
+func proppatch(t *testing.T, e *echo.Echo, path, body string, headers map[string]string) (string, []propStatus) {
+	t.Helper()
+	rec := caldavRequest(t, e, "PROPPATCH", path, body, headers)
+	require.Equal(t, http.StatusMultiStatus, rec.Code, "PROPPATCH %s:\n%s", path, rec.Body.String())
+
+	var ms struct {
+		Responses []struct {
+			Href      string `xml:"DAV: href"`
+			Propstats []struct {
+				Prop struct {
+					Props []xmlNode `xml:",any"`
+				} `xml:"DAV: prop"`
+				Status string `xml:"DAV: status"`
+			} `xml:"DAV: propstat"`
+		} `xml:"DAV: response"`
+	}
+	require.NoError(t, xml.Unmarshal(rec.Body.Bytes(), &ms), rec.Body.String())
+	require.Len(t, ms.Responses, 1, rec.Body.String())
+
+	var statuses []propStatus
+	for _, ps := range ms.Responses[0].Propstats {
+		for _, p := range ps.Prop.Props {
+			statuses = append(statuses, propStatus{
+				name:   p.XMLName,
+				status: parseDAVStatus(t, ps.Status),
+			})
+		}
+	}
+	return ms.Responses[0].Href, statuses
+}
+
+func storedProject(t *testing.T, id int64) *models.Project {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	p, err := models.GetProjectSimpleByID(s, id)
+	require.NoError(t, err)
+	return p
+}
+
+func setStoredColor(t *testing.T, id int64, color string) {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.ID(id).Cols("hex_color").NoAutoTime().Update(&models.Project{HexColor: color})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+}
+
+func TestPropPatchCalendarColor(t *testing.T) {
+	colorIs := func(status int) []propStatus {
+		return []propStatus{{
+			name:   calendarColor,
+			status: status,
+		}}
+	}
+	// user1 has a read share on user6's project 9.
+	asUser1 := map[string]string{"Authorization": basicAuthHeader(testuser1.Username, fixturePassword)}
+
+	t.Run("the owner sets a color", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		href, statuses := proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
+
+		assert.Equal(t, "/dav/projects/36", href)
+		assert.Equal(t, colorIs(http.StatusOK), statuses)
+		assert.Equal(t, "007AFF", storedProject(t, 36).HexColor)
+		events.AssertDispatched(t, &models.ProjectUpdatedEvent{})
+	})
+
+	t.Run("an alpha channel is dropped", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchColor("  #007AFFCC\n "), nil)
+
+		assert.Equal(t, colorIs(http.StatusOK), statuses)
+		assert.Equal(t, "007AFF", storedProject(t, 36).HexColor)
+	})
+
+	t.Run("remove clears the color", func(t *testing.T) {
+		e := setupTestEnv(t)
+		setStoredColor(t, 36, "007AFF")
+
+		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchRemoveColor, nil)
+
+		assert.Equal(t, colorIs(http.StatusOK), statuses)
+		assert.Empty(t, storedProject(t, 36).HexColor)
+	})
+
+	t.Run("an unchanged color is not written again", func(t *testing.T) {
+		e := setupTestEnv(t)
+		setStoredColor(t, 36, "007AFF")
+		before := storedProject(t, 36).Updated
+
+		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
+
+		assert.Equal(t, colorIs(http.StatusOK), statuses)
+		after := storedProject(t, 36).Updated
+		assert.True(t, before.Equal(after), "updated changed from %v to %v", before, after)
+	})
+
+	t.Run("a color that differs only in case is written", func(t *testing.T) {
+		e := setupTestEnv(t)
+		setStoredColor(t, 36, "007aff")
+
+		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
+
+		assert.Equal(t, colorIs(http.StatusOK), statuses)
+		assert.Equal(t, "007AFF", storedProject(t, 36).HexColor)
+	})
+
+	t.Run("the last instruction for a property wins", func(t *testing.T) {
+		e := setupTestEnv(t)
+		setStoredColor(t, 36, "112233")
+		body := `<A:propertyupdate xmlns:A="DAV:" xmlns:D="http://apple.com/ns/ical/">` +
+			`<A:remove><A:prop><D:calendar-color/></A:prop></A:remove>` +
+			`<A:set><A:prop><D:calendar-color>#007AFF</D:calendar-color></A:prop></A:set>` +
+			`</A:propertyupdate>`
+
+		_, statuses := proppatch(t, e, "/dav/projects/36", body, nil)
+
+		assert.Equal(t, colorIs(http.StatusOK), statuses)
+		assert.Equal(t, "007AFF", storedProject(t, 36).HexColor)
+	})
+
+	t.Run("an invalid color is refused", func(t *testing.T) {
+		e := setupTestEnv(t)
+		setStoredColor(t, 36, "112233")
+
+		for _, value := range []string{
+			"not a color",
+			"#FFF",
+			"#007AFFzz",
+		} {
+			_, statuses := proppatch(t, e, "/dav/projects/36", proppatchColor(value), nil)
+			assert.Equal(t, colorIs(http.StatusForbidden), statuses, value)
+		}
+		assert.Equal(t, "112233", storedProject(t, 36).HexColor)
+	})
+
+	t.Run("nothing but the color changes", func(t *testing.T) {
+		e := setupTestEnv(t)
+		s := db.NewSession()
+		_, err := s.Insert(&models.Favorite{
+			EntityID: 36,
+			UserID:   testuser15.ID,
+			Kind:     models.FavoriteKindProject,
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		before := storedProject(t, 36)
+
+		proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
+
+		after := storedProject(t, 36)
+		assert.Equal(t, "007AFF", after.HexColor)
+		assert.Equal(t, before.Title, after.Title)
+		assert.Equal(t, before.Description, after.Description)
+		assert.Equal(t, before.Identifier, after.Identifier)
+		assert.Equal(t, before.ParentProjectID, after.ParentProjectID)
+		assert.InDelta(t, before.Position, after.Position, 0)
+		assert.False(t, after.IsArchived)
+		s = db.NewSession()
+		defer s.Close()
+		read := &models.Project{ID: 36}
+		require.NoError(t, read.ReadOne(s, &testuser15))
+		assert.True(t, read.IsFavorite, "the project is no longer a favorite")
+	})
+
+	t.Run("a read-only share cannot set a color", func(t *testing.T) {
+		e := setupTestEnv(t)
+		setStoredColor(t, 9, "112233")
+
+		_, statuses := proppatch(t, e, "/dav/projects/9", proppatchIOSColor, asUser1)
+
+		assert.Equal(t, colorIs(http.StatusForbidden), statuses)
+		assert.Equal(t, "112233", storedProject(t, 9).HexColor)
+	})
+
+	t.Run("an archived project keeps its color", func(t *testing.T) {
+		e := setupTestEnv(t)
+		// user1 owns project 1.
+		setStoredColor(t, 1, "112233")
+		archive(t, 1)
+
+		_, statuses := proppatch(t, e, "/dav/projects/1", proppatchIOSColor, asUser1)
+
+		assert.Equal(t, colorIs(http.StatusForbidden), statuses)
+		assert.Equal(t, "112233", storedProject(t, 1).HexColor)
+	})
+
+	t.Run("a refused property keeps the color from being applied", func(t *testing.T) {
+		e := setupTestEnv(t)
+		body := `<A:propertyupdate xmlns:A="DAV:" xmlns:D="http://apple.com/ns/ical/"><A:set><A:prop>` +
+			`<D:calendar-color>#007AFF</D:calendar-color>` +
+			`<D:calendar-order>3</D:calendar-order>` +
+			`<A:displayname>x</A:displayname>` +
+			`</A:prop></A:set></A:propertyupdate>`
+
+		_, statuses := proppatch(t, e, "/dav/projects/36", body, nil)
+
+		assert.Equal(t, []propStatus{
+			{
+				name:   calendarColor,
+				status: http.StatusFailedDependency,
+			},
+			{
+				name:   calendarOrder,
+				status: http.StatusForbidden,
+			},
+			{
+				name:   davName("displayname"),
+				status: http.StatusForbidden,
+			},
+		}, statuses)
+		assert.Empty(t, storedProject(t, 36).HexColor)
+	})
+
+	t.Run("a color the user may not set is refused next to another refusal", func(t *testing.T) {
+		e := setupTestEnv(t)
+		body := `<A:propertyupdate xmlns:A="DAV:" xmlns:D="http://apple.com/ns/ical/"><A:set><A:prop>` +
+			`<D:calendar-order>3</D:calendar-order>` +
+			`<D:calendar-color>#007AFF</D:calendar-color>` +
+			`</A:prop></A:set></A:propertyupdate>`
+
+		_, statuses := proppatch(t, e, "/dav/projects/9", body, asUser1)
+
+		assert.Equal(t, []propStatus{
+			{
+				name:   calendarOrder,
+				status: http.StatusForbidden,
+			},
+			{
+				name:   calendarColor,
+				status: http.StatusForbidden,
+			},
+		}, statuses)
+	})
+
+	t.Run("pseudo calendars have no color to set", func(t *testing.T) {
+		e := setupTestEnv(t)
+		filter := savedFilter(t, &testuser15, "done = false")
+
+		for _, path := range []string{
+			filter,
+			"/dav/projects/-1",
+		} {
+			_, statuses := proppatch(t, e, path, proppatchIOSColor, nil)
+			assert.Equal(t, colorIs(http.StatusForbidden), statuses, path)
+		}
+	})
+
+	t.Run("a task has no property to set", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		href, statuses := proppatch(t, e, taskHref, proppatchIOSColor, nil)
+
+		assert.Equal(t, taskHref, href)
+		assert.Equal(t, colorIs(http.StatusForbidden), statuses)
+		assert.Empty(t, storedProject(t, 36).HexColor)
+	})
+}
+
+func TestPropPatchAccess(t *testing.T) {
+	e := setupTestEnv(t)
+	asUser1 := map[string]string{"Authorization": basicAuthHeader(testuser1.Username, fixturePassword)}
+
+	t.Run("unreadable looks missing, before the body is looked at", func(t *testing.T) {
+		// user1 cannot read project 36; 999999 does not exist.
+		for _, body := range []string{
+			proppatchDisplayName,
+			"not xml",
+			strings.Repeat(" ", 65*1024),
+		} {
+			for _, path := range []string{
+				"/dav/projects/36",
+				"/dav/projects/999999",
+				taskHref,
+				"/dav/projects/999999/uid-caldav-test.ics",
+			} {
+				rec := caldavRequest(t, e, "PROPPATCH", path, body, asUser1)
+				assert.Equal(t, http.StatusNotFound, rec.Code, "PROPPATCH %s with a %d byte body", path, len(body))
+			}
+		}
+	})
+
+	t.Run("a missing task looks missing, before the body is looked at", func(t *testing.T) {
+		for _, body := range []string{
+			proppatchDisplayName,
+			"not xml",
+			strings.Repeat(" ", 65*1024),
+		} {
+			rec := caldavRequest(t, e, "PROPPATCH", "/dav/projects/36/does-not-exist.ics", body, nil)
+			assert.Equal(t, http.StatusNotFound, rec.Code, "PROPPATCH with a %d byte body", len(body))
+		}
+	})
+
+	t.Run("a readable target reads the body", func(t *testing.T) {
+		for _, path := range []string{
+			"/dav/projects/36",
+			taskHref,
+		} {
+			assert.Equal(t, http.StatusBadRequest, caldavRequest(t, e, "PROPPATCH", path, "not xml", nil).Code, path)
+			assert.Equal(t, http.StatusRequestEntityTooLarge, caldavRequest(t, e, "PROPPATCH", path, strings.Repeat(" ", 65*1024), nil).Code, path)
+		}
+	})
+}
 
 func TestPropPatchBodyLimits(t *testing.T) {
 	e := setupTestEnv(t)
@@ -43,4 +393,71 @@ func TestPropPatchBodyLimits(t *testing.T) {
 		assert.Equal(t, http.StatusRequestEntityTooLarge, caldavRequest(t, e, "PROPPATCH", path, tooManyProperties, nil).Code, path)
 		assert.Equal(t, http.StatusBadRequest, caldavRequest(t, e, "PROPPATCH", path, overlongNamespace, nil).Code, path)
 	}
+}
+
+func TestPropPatchTarget(t *testing.T) {
+	e := setupTestEnv(t)
+
+	t.Run("answers under the canonical href", func(t *testing.T) {
+		const href = "/dav/projects/36/pp%20a%26b.ics"
+		require.Equal(t, http.StatusCreated, caldavPUT(t, e, href, NewVTodo("pp a&b", "Reserved").Build()).Code)
+
+		for path, want := range map[string]string{
+			href:                href,
+			taskHref:            taskHref,
+			"/dav/projects/36/": "/dav/projects/36",
+		} {
+			got, statuses := proppatch(t, e, path, proppatchDisplayName, nil)
+			assert.Equal(t, want, got, "PROPPATCH %s", path)
+			assert.Equal(t, []propStatus{{
+				name:   davName("displayname"),
+				status: http.StatusForbidden,
+			}}, statuses, "PROPPATCH %s", path)
+		}
+	})
+
+	t.Run("a task that is not in the collection is missing", func(t *testing.T) {
+		// uid-caldav-test lives in project 36; user15 can read 38 too.
+		rec := caldavRequest(t, e, "PROPPATCH", "/dav/projects/38/uid-caldav-test.ics", proppatchDisplayName, nil)
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+func TestPropfindCalendarColor(t *testing.T) {
+	const body = `<D:propfind xmlns:D="DAV:"><D:prop><I:calendar-color xmlns:I="http://apple.com/ns/ical/"/></D:prop></D:propfind>`
+
+	t.Run("a project without a color answers 404 for it", func(t *testing.T) {
+		e := setupTestEnv(t)
+
+		rec := caldavPROPFIND(t, e, "/dav/projects/36", "0", body)
+
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		assertDAVResponses(t, rec, []expectedDAVResponse{{
+			href:     "/dav/projects/36",
+			notFound: []xml.Name{calendarColor},
+		}})
+	})
+
+	t.Run("iOS reads back the color it set, in the calendar and in the home set", func(t *testing.T) {
+		e := setupTestEnv(t)
+		proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
+
+		rec := caldavPROPFIND(t, e, "/dav/projects/36", "0", body)
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		assertDAVResponses(t, rec, []expectedDAVResponse{{
+			href: "/dav/projects/36",
+			ok:   map[xml.Name]string{calendarColor: "#007AFFFF"},
+		}})
+
+		rec = caldavPROPFIND(t, e, "/dav/projects/", "1", body)
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "Body:\n%s", rec.Body.String())
+		found := false
+		for _, r := range parseDAVResponses(t, rec) {
+			if r.Href == "/dav/projects/36" {
+				found = true
+				assert.Equal(t, "#007AFFFF", r.Propstats[http.StatusOK][calendarColor].Text)
+			}
+		}
+		assert.True(t, found, "Body:\n%s", rec.Body.String())
+	})
 }
