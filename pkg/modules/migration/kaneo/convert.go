@@ -103,9 +103,14 @@ func (c *converter) newProject(title, description string) (*models.ProjectWithTa
 }
 
 func (c *converter) board(p project, out *models.ProjectWithTasksAndBuckets) error {
-	view := &models.ProjectView{ID: 1, Title: "Kanban", ViewKind: models.ProjectViewKindKanban, BucketConfigurationMode: models.BucketConfigurationModeManual}
-	out.Views = []*models.ProjectView{view}
-	if err := c.count(1 + len(p.Columns) + 2*len(p.Tasks)); err != nil {
+	view := &models.ProjectView{ID: 4, Title: "Kanban", ViewKind: models.ProjectViewKindKanban, Position: 400, BucketConfigurationMode: models.BucketConfigurationModeManual}
+	out.Views = []*models.ProjectView{
+		{ID: 1, Title: "List", ViewKind: models.ProjectViewKindList, Position: 100, Filter: &models.TaskCollection{Filter: "done = false"}},
+		{ID: 2, Title: "Gantt", ViewKind: models.ProjectViewKindGantt, Position: 200},
+		{ID: 3, Title: "Table", ViewKind: models.ProjectViewKindTable, Position: 300},
+		view,
+	}
+	if err := c.count(len(out.Views) + len(p.Columns) + (1+len(out.Views))*len(p.Tasks)); err != nil {
 		return err
 	}
 	slices.SortStableFunc(p.Columns, func(a, b column) int { return cmp.Compare(a.Position, b.Position) })

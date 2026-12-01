@@ -44,6 +44,9 @@ func TestKaneoMigrate(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	db.AssertExists(t, "buckets", map[string]any{"id": view.DoneBucketID, "project_view_id": view.ID, "title": "Done"}, false)
+	var kinds []models.ProjectViewKind
+	require.NoError(t, s.Table("project_views").Where("project_id = ?", project.ID).OrderBy("position").Cols("view_kind").Find(&kinds))
+	require.Equal(t, []models.ProjectViewKind{models.ProjectViewKindList, models.ProjectViewKindGantt, models.ProjectViewKindTable, models.ProjectViewKindKanban}, kinds)
 	var parent, child models.Task
 	for title, task := range map[string]*models.Task{"Parent task": &parent, "Child task": &child} {
 		found, err = s.Where("title = ? AND project_id = ?", title, project.ID).Get(task)
