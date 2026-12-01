@@ -65,10 +65,10 @@ func TestETagBehavior(t *testing.T) {
 		rec4 := caldavGET(t, e, "/dav/projects/36/etag-change-test.ics")
 		etag2 := rec4.Header().Get("ETag")
 
-		if etag1 != "" && etag2 != "" {
-			assert.NotEqual(t, etag1, etag2,
-				"ETag should change after task is updated. Before: %s, After: %s", etag1, etag2)
-		}
+		require.NotEmpty(t, etag1)
+		require.NotEmpty(t, etag2)
+		assert.NotEqual(t, etag1, etag2,
+			"ETag should change after task is updated. Before: %s, After: %s", etag1, etag2)
 	})
 
 	t.Run("Different tasks have different ETags", func(t *testing.T) {
@@ -80,10 +80,10 @@ func TestETagBehavior(t *testing.T) {
 		etag1 := rec1.Header().Get("ETag")
 		etag2 := rec2.Header().Get("ETag")
 
-		if etag1 != "" && etag2 != "" {
-			assert.NotEqual(t, etag1, etag2,
-				"Different tasks should have different ETags")
-		}
+		require.NotEmpty(t, etag1)
+		require.NotEmpty(t, etag2)
+		assert.NotEqual(t, etag1, etag2,
+			"Different tasks should have different ETags")
 	})
 }
 
@@ -91,21 +91,6 @@ func TestCTagBehavior(t *testing.T) {
 	// Apple CalendarServer getctag extension:
 	// A collection-level tag that changes when any resource within is modified.
 	// Used by DAVx5, Thunderbird, Apple clients for efficient sync.
-
-	t.Run("PROPFIND on collection returns getctag", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		rec := caldavPROPFIND(t, e, "/dav/projects/36", "0", PropfindCalendarCollectionProperties)
-
-		assertResponseStatus(t, rec, 207)
-		body := rec.Body.String()
-
-		// Check if getctag is present (it may not be — this documents the behavior)
-		assert.Contains(t, body, "getctag",
-			"PROPFIND on collection should include getctag property.\n"+
-				"If this fails, getctag is not implemented — clients will sync less efficiently.\n"+
-				"Body:\n%s", body)
-	})
 
 	t.Run("CTag changes after task is added", func(t *testing.T) {
 		e := setupTestEnv(t)
@@ -127,10 +112,10 @@ func TestCTagBehavior(t *testing.T) {
 		ms2 := parseMultistatus(t, rec2)
 		ctag2 := getSuccessfulProp(t, ms2.Responses[0]).GetCTag
 
-		if ctag1 != "" && ctag2 != "" {
-			assert.NotEqual(t, ctag1, ctag2,
-				"CTag should change after a task is added. Before: %s, After: %s", ctag1, ctag2)
-		}
+		require.NotEmpty(t, ctag1)
+		require.NotEmpty(t, ctag2)
+		assert.NotEqual(t, ctag1, ctag2,
+			"CTag should change after a task is added. Before: %s, After: %s", ctag1, ctag2)
 	})
 
 	t.Run("CTag changes after task is deleted", func(t *testing.T) {
@@ -152,10 +137,10 @@ func TestCTagBehavior(t *testing.T) {
 		ms2 := parseMultistatus(t, rec2)
 		ctag2 := getSuccessfulProp(t, ms2.Responses[0]).GetCTag
 
-		if ctag1 != "" && ctag2 != "" {
-			assert.NotEqual(t, ctag1, ctag2,
-				"CTag should change after a task is deleted. Before: %s, After: %s", ctag1, ctag2)
-		}
+		require.NotEmpty(t, ctag1)
+		require.NotEmpty(t, ctag2)
+		assert.NotEqual(t, ctag1, ctag2,
+			"CTag should change after a task is deleted. Before: %s, After: %s", ctag1, ctag2)
 	})
 }
 

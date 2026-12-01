@@ -21,7 +21,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -203,32 +202,6 @@ func TestGETNonCalendarResources(t *testing.T) {
 			assert.Empty(t, rec.Body.String())
 		})
 	}
-}
-
-func TestCRUDUpdate(t *testing.T) {
-	t.Run("PUT update changes ETag", func(t *testing.T) {
-		e := setupTestEnv(t)
-
-		// Create
-		vtodo := NewVTodo("test-etag-change-uid", "ETag Change Test").Build()
-		rec1 := caldavPUT(t, e, "/dav/projects/36/test-etag-change-uid.ics", vtodo)
-		assert.Equal(t, http.StatusCreated, rec1.Code)
-		etag1 := rec1.Header().Get("ETag")
-
-		// ETag uses second-precision timestamps, so we must wait to ensure a different value
-		time.Sleep(time.Second)
-
-		// Update
-		vtodoUpdated := NewVTodo("test-etag-change-uid", "ETag Change Test Updated").Build()
-		rec2 := caldavPUT(t, e, "/dav/projects/36/test-etag-change-uid.ics", vtodoUpdated)
-		etag2 := rec2.Header().Get("ETag")
-
-		// ETags should differ after update
-		if etag1 != "" && etag2 != "" {
-			assert.NotEqual(t, etag1, etag2,
-				"ETag should change after update. Before: %s, After: %s", etag1, etag2)
-		}
-	})
 }
 
 func assertETagHeader(t *testing.T, rec *httptest.ResponseRecorder, want bool) {
