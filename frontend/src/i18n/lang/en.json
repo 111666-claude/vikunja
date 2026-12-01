@@ -839,6 +839,7 @@
     "migrationInProgress": "A migration is currently in progress. Please wait until it is done.",
     "credentials": {
       "description": "Enter the address of your {name} instance and how Vikunja should log in. Vikunja imports all projects and boards you have access to; the credentials are only used for this import and are not stored.",
+      "descriptionTokenOnly": "Enter the address of your {name} instance and an API key. Vikunja imports all projects and boards you have access to; the API key is only used for this import and is not stored.",
       "url": "{name} URL",
       "authMethod": "Log in with",
       "apiKey": "API key",

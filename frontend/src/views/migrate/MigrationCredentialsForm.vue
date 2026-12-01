@@ -4,7 +4,7 @@
 		novalidate
 		@submit.prevent="submit"
 	>
-		<p>{{ $t('migrate.credentials.description', {name: migratorName}) }}</p>
+		<p>{{ $t(tokenOnly ? 'migrate.credentials.descriptionTokenOnly' : 'migrate.credentials.description', {name: migratorName}) }}</p>
 		<Message
 			v-if="error"
 			variant="danger"
