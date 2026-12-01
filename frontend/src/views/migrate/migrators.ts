@@ -9,14 +9,15 @@ import csvIcon from './icons/csv.svg?url'
 import kaneoIcon from './icons/kaneo.svg?url'
 import plankaIcon from './icons/planka.png?url'
 
-export interface Migrator {
+interface MigratorBase {
 	id: MigrationProvider
 	name: string
-	kind: MigrationKind
 	icon: string
-	defaultUrl?: string
-	tokenOnly?: boolean
 }
+
+export type Migrator =
+	| MigratorBase & {kind: Exclude<MigrationKind, 'credentials'>}
+	| MigratorBase & {kind: 'credentials', defaultUrl?: string, tokenOnly?: boolean}
 
 export const MIGRATORS = {
 	todoist: {
