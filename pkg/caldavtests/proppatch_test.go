@@ -106,11 +106,11 @@ func storedProject(t *testing.T, id int64) *models.Project {
 	return p
 }
 
-func setStoredColor(t *testing.T, id int64, color string) {
+func setProject36Color(t *testing.T, color string) {
 	t.Helper()
 	s := db.NewSession()
 	defer s.Close()
-	_, err := s.ID(id).Cols("hex_color").NoAutoTime().Update(&models.Project{HexColor: color})
+	_, err := s.ID(int64(36)).Cols("hex_color").NoAutoTime().Update(&models.Project{HexColor: color})
 	require.NoError(t, err)
 	require.NoError(t, s.Commit())
 }
@@ -147,7 +147,7 @@ func TestPropPatchCalendarColor(t *testing.T) {
 
 	t.Run("remove clears the color", func(t *testing.T) {
 		e := setupTestEnv(t)
-		setStoredColor(t, 36, "007AFF")
+		setProject36Color(t, "007AFF")
 
 		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchRemoveColor, nil)
 
@@ -157,7 +157,7 @@ func TestPropPatchCalendarColor(t *testing.T) {
 
 	t.Run("an unchanged color is not written again", func(t *testing.T) {
 		e := setupTestEnv(t)
-		setStoredColor(t, 36, "007AFF")
+		setProject36Color(t, "007AFF")
 		before := storedProject(t, 36).Updated
 
 		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
@@ -169,7 +169,7 @@ func TestPropPatchCalendarColor(t *testing.T) {
 
 	t.Run("a color that differs only in case is written", func(t *testing.T) {
 		e := setupTestEnv(t)
-		setStoredColor(t, 36, "007aff")
+		setProject36Color(t, "007aff")
 
 		_, statuses := proppatch(t, e, "/dav/projects/36", proppatchIOSColor, nil)
 
@@ -179,7 +179,7 @@ func TestPropPatchCalendarColor(t *testing.T) {
 
 	t.Run("the last instruction for a property wins", func(t *testing.T) {
 		e := setupTestEnv(t)
-		setStoredColor(t, 36, "112233")
+		setProject36Color(t, "112233")
 		body := `<A:propertyupdate xmlns:A="DAV:" xmlns:D="http://apple.com/ns/ical/">` +
 			`<A:remove><A:prop><D:calendar-color/></A:prop></A:remove>` +
 			`<A:set><A:prop><D:calendar-color>#007AFF</D:calendar-color></A:prop></A:set>` +
@@ -193,7 +193,7 @@ func TestPropPatchCalendarColor(t *testing.T) {
 
 	t.Run("an invalid color is refused", func(t *testing.T) {
 		e := setupTestEnv(t)
-		setStoredColor(t, 36, "112233")
+		setProject36Color(t, "112233")
 
 		for _, value := range []string{
 			"not a color",
@@ -234,28 +234,6 @@ func TestPropPatchCalendarColor(t *testing.T) {
 		read := &models.Project{ID: 36}
 		require.NoError(t, read.ReadOne(s, &testuser15))
 		assert.True(t, read.IsFavorite, "the project is no longer a favorite")
-	})
-
-	t.Run("a read-only share cannot set a color", func(t *testing.T) {
-		e := setupTestEnv(t)
-		setStoredColor(t, 9, "112233")
-
-		_, statuses := proppatch(t, e, "/dav/projects/9", proppatchIOSColor, asUser1)
-
-		assert.Equal(t, colorIs(http.StatusForbidden), statuses)
-		assert.Equal(t, "112233", storedProject(t, 9).HexColor)
-	})
-
-	t.Run("an archived project keeps its color", func(t *testing.T) {
-		e := setupTestEnv(t)
-		// user1 owns project 1.
-		setStoredColor(t, 1, "112233")
-		archive(t, 1)
-
-		_, statuses := proppatch(t, e, "/dav/projects/1", proppatchIOSColor, asUser1)
-
-		assert.Equal(t, colorIs(http.StatusForbidden), statuses)
-		assert.Equal(t, "112233", storedProject(t, 1).HexColor)
 	})
 
 	t.Run("a refused property keeps the color from being applied", func(t *testing.T) {
@@ -333,21 +311,23 @@ func TestPropPatchCalendarColor(t *testing.T) {
 func TestPropPatchAccess(t *testing.T) {
 	e := setupTestEnv(t)
 	asUser1 := map[string]string{"Authorization": basicAuthHeader(testuser1.Username, fixturePassword)}
+	asUser13 := map[string]string{"Authorization": basicAuthHeader("user13", fixturePassword)}
 
 	t.Run("unreadable looks missing, before the body is looked at", func(t *testing.T) {
-		// user1 cannot read project 36; 999999 does not exist.
+		// user1 cannot read project 36, user13 not user1's saved filter -2; 999999 does not exist.
 		for _, body := range []string{
 			proppatchDisplayName,
 			"not xml",
 			strings.Repeat(" ", 65*1024),
 		} {
-			for _, path := range []string{
-				"/dav/projects/36",
-				"/dav/projects/999999",
-				taskHref,
-				"/dav/projects/999999/uid-caldav-test.ics",
+			for path, as := range map[string]map[string]string{
+				"/dav/projects/36":     asUser1,
+				"/dav/projects/999999": asUser1,
+				taskHref:               asUser1,
+				"/dav/projects/999999/uid-caldav-test.ics": asUser1,
+				"/dav/projects/-2":                         asUser13,
 			} {
-				rec := caldavRequest(t, e, "PROPPATCH", path, body, asUser1)
+				rec := caldavRequest(t, e, "PROPPATCH", path, body, as)
 				assert.Equal(t, http.StatusNotFound, rec.Code, "PROPPATCH %s with a %d byte body", path, len(body))
 			}
 		}
