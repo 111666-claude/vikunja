@@ -41,7 +41,7 @@ func (c *client) download(spool *migration.SpooledFiles, id string) (*models.Tas
 	}
 	defer resp.Body.Close()
 	_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
-	return spool.Spool(resp.Body, params["filename"], resp.Header.Get("Content-Type"))
+	return spool.Spool(resp.Body, params["filename"], "")
 }
 
 type taskAssets struct {
@@ -151,11 +151,7 @@ func (a *taskAssets) reference(e assetEmbed) (string, error) {
 		}
 		// Spool leaves empty files unregistered, so the insert would drop them.
 		if err == nil && attachment.File.Size > 0 {
-			file := attachment.File
-			file.Name = utils.TruncateUTF8(cmp.Or(file.Name, e.name, id), 255)
-			if file.Mime == "" || file.Mime == "application/octet-stream" {
-				file.Mime = cmp.Or(e.mime, file.Mime)
-			}
+			attachment.File.Name = utils.TruncateUTF8(cmp.Or(attachment.File.Name, e.name, id), 255)
 		} else {
 			attachment = nil
 		}

@@ -60,7 +60,6 @@ func TestKaneoAssets(t *testing.T) {
 			w.Header().Set("Content-Disposition", `inline; filename="diagram.png"`)
 			fmt.Fprint(w, "image")
 		case "/api/asset/doc":
-			w.Header().Set("Content-Type", "application/octet-stream")
 			fmt.Fprint(w, "%PDF-document")
 		case "/api/asset/empty":
 		case "/api/asset/missing":
@@ -90,7 +89,6 @@ func TestKaneoAssets(t *testing.T) {
 	require.Contains(t, result.Description, "Could not import attachment: blank")
 	require.Contains(t, result.Description, "Could not import attachment: lost")
 	require.Contains(t, result.Description, "Could not import attachment: private")
-	require.Equal(t, "application/pdf", result.Attachments[1].File.Mime)
 	require.Equal(t, "%PDF-document", spooledContent(t, spool, result.Attachments[1]))
 }
 
