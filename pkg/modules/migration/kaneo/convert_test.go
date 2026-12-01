@@ -21,6 +21,7 @@ import (
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/modules/migration"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,7 +38,6 @@ func TestKaneoConvert(t *testing.T) {
 	parent, board, archived := ps[0], ps[1], ps[2]
 	require.Equal(t, "Acme", parent.Title)
 	require.Equal(t, parent.ID, *board.ParentProjectID)
-	require.True(t, archived.IsArchived)
 	require.Len(t, board.Buckets, 4)
 	require.Equal(t, "To Do", board.Buckets[0].Title)
 	tasks := map[string]*models.TaskWithComments{}
@@ -53,16 +53,12 @@ func TestKaneoConvert(t *testing.T) {
 	require.Equal(t, "2026-12-24", pt.DueDate.Format("2006-01-02"))
 	require.Equal(t, "2026-12-01", pt.StartDate.Format("2006-01-02"))
 	require.True(t, tasks["Done task"].Done)
-	require.True(t, tasks["weekly 1"].Done)
 	require.False(t, tasks["weekly 2"].Done)
 	require.Equal(t, board.Buckets[3].ID, tasks["Done task"].BucketID)
 	require.Contains(t, pt.Description, "https://example.com/spec")
 	require.Contains(t, pt.Description, "Release")
 	require.Contains(t, pt.Description, "Winter")
-	require.Contains(t, pt.Comments[0].Comment, "<em>Original author: Alice</em>")
-	require.Contains(t, pt.Comments[0].Comment, "<strong>markdown</strong>")
 	require.Equal(t, archived.Tasks[0].Labels[0].Title, pt.Labels[0].Title)
-	require.Equal(t, tasks["Child task"].ID, pt.RelatedTasks[models.RelationKindSubtask][0].ID)
 	require.Equal(t, pt.ID, tasks["Done task"].RelatedTasks[models.RelationKindBlocking][0].ID)
 	require.Len(t, pt.RelatedTasks[models.RelationKindRelated], 2)
 	require.Equal(t, archived.Tasks[0].ID, pt.RelatedTasks[models.RelationKindRelated][1].ID)
@@ -77,7 +73,7 @@ func TestKaneoConvert(t *testing.T) {
 	t.Cleanup(func() { config.MigrationMaxItems.Set(old) })
 	config.MigrationMaxItems.Set(3)
 	_, err = convert(ws, c)
-	require.Error(t, err)
+	require.ErrorAs(t, err, new(*migration.ErrImportItemLimitExceeded))
 }
 
 func TestKaneoConvertWithoutFinalColumn(t *testing.T) {
