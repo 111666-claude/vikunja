@@ -85,7 +85,8 @@ func fixtureServer(t *testing.T) *httptest.Server {
 				return
 			}
 		}
-		_, _ = w.Write(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body) //nolint:gosec // Only embedded JSON fixtures are served.
 	})
 }
 
