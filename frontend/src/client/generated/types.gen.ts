@@ -2647,6 +2647,51 @@ export type TaskCommentReadBody = {
     readonly updated?: string;
 };
 
+export type TaskCommentUpdateFields = {
+    /**
+     * The new done state of the task. Omit to leave it unchanged.
+     */
+    done?: boolean | null;
+    /**
+     * The complete set of label ids the task should have after the call: labels not listed are removed, labels not yet on the task are added. You must be able to see every label you attach. Omit to leave the labels unchanged.
+     */
+    label_ids?: Array<number> | null;
+};
+
+export type TaskCommentUpdateRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The comment text. May contain HTML; mentions are parsed and notify the mentioned users.
+     */
+    comment?: string;
+    /**
+     * The limited task update applied together with the comment. All fields are optional.
+     */
+    update?: TaskCommentUpdateFields;
+};
+
+export type TaskCommentUpdateResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The created comment. On a replayed request, the comment of the original run.
+     */
+    comment?: TaskComment;
+    /**
+     * True when this response is the stored receipt of an earlier request with the same Idempotency-Key — no new comment was created and no update was applied.
+     */
+    replayed?: boolean;
+    /**
+     * The task state right after the update was applied. On a replayed request, the state captured by the original run, not the current state.
+     */
+    task?: Task;
+};
+
 export type TaskDuplicate = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5261,6 +5306,32 @@ export type TaskCommentReadBodyWritable = {
      * The comment text. May contain HTML; mentions are parsed and notify the mentioned users.
      */
     comment?: string;
+};
+
+export type TaskCommentUpdateRequestWritable = {
+    /**
+     * The comment text. May contain HTML; mentions are parsed and notify the mentioned users.
+     */
+    comment?: string;
+    /**
+     * The limited task update applied together with the comment. All fields are optional.
+     */
+    update?: TaskCommentUpdateFields;
+};
+
+export type TaskCommentUpdateResponseWritable = {
+    /**
+     * The created comment. On a replayed request, the comment of the original run.
+     */
+    comment?: TaskCommentWritable;
+    /**
+     * True when this response is the stored receipt of an earlier request with the same Idempotency-Key — no new comment was created and no update was applied.
+     */
+    replayed?: boolean;
+    /**
+     * The task state right after the update was applied. On a replayed request, the state captured by the original run, not the current state.
+     */
+    task?: TaskWritable;
 };
 
 export type TaskDuplicateWritable = {
@@ -10589,6 +10660,47 @@ export type TaskAttachmentsPreviewResponses = {
 };
 
 export type TaskAttachmentsPreviewResponse = TaskAttachmentsPreviewResponses[keyof TaskAttachmentsPreviewResponses];
+
+export type TaskCommentUpdateData = {
+    body: TaskCommentUpdateRequestWritable;
+    headers?: {
+        /**
+         * A client-generated key making retries safe: the first completed request stores its outcome under this key (scoped to the authenticated user), and later requests with the same key and an identical body receive the stored receipt instead of running again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: {
+        /**
+         * How rich-text fields are exchanged. See the API description.
+         */
+        format?: 'html' | 'markdown';
+    };
+    url: '/tasks/{task}/comment-update';
+};
+
+export type TaskCommentUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TaskCommentUpdateError = TaskCommentUpdateErrors[keyof TaskCommentUpdateErrors];
+
+export type TaskCommentUpdateResponses = {
+    /**
+     * Created
+     */
+    201: TaskCommentUpdateResponse;
+};
+
+export type TaskCommentUpdateResponse2 = TaskCommentUpdateResponses[keyof TaskCommentUpdateResponses];
 
 export type TaskCommentsListData = {
     body?: never;

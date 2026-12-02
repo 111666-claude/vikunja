@@ -1,0 +1,3 @@
+# Intentionally empty: no receipt fixtures. The file exists so the fixture
+# loader truncates task_comment_update_receipts on every load, keeping tests isolated.
+[]

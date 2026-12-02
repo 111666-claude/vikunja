@@ -3373,3 +3373,90 @@ func (err ErrUserDataExportDoesNotExist) HTTPError() web.HTTPError {
 		Message:  "No user data export found.",
 	}
 }
+
+// =================
+// Task comment update errors
+// =================
+
+// ErrTaskCommentUpdateKeyRequired represents an error where the atomic
+// comment-and-update operation was called without an idempotency key.
+type ErrTaskCommentUpdateKeyRequired struct{}
+
+// IsErrTaskCommentUpdateKeyRequired checks if an error is ErrTaskCommentUpdateKeyRequired.
+func IsErrTaskCommentUpdateKeyRequired(err error) bool {
+	_, ok := err.(ErrTaskCommentUpdateKeyRequired)
+	return ok
+}
+
+func (err ErrTaskCommentUpdateKeyRequired) Error() string {
+	return "An idempotency key is required"
+}
+
+// ErrCodeTaskCommentUpdateKeyRequired holds the unique world-error code of this error
+const ErrCodeTaskCommentUpdateKeyRequired = 19002
+
+// HTTPError holds the http error description
+func (err ErrTaskCommentUpdateKeyRequired) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusBadRequest,
+		Code:     ErrCodeTaskCommentUpdateKeyRequired,
+		Message:  "An idempotency key is required for this operation.",
+	}
+}
+
+// ErrTaskCommentUpdateKeyConflict represents an error where an idempotency
+// key was reused with a different request payload.
+type ErrTaskCommentUpdateKeyConflict struct {
+	IdempotencyKey string
+}
+
+// IsErrTaskCommentUpdateKeyConflict checks if an error is ErrTaskCommentUpdateKeyConflict.
+func IsErrTaskCommentUpdateKeyConflict(err error) bool {
+	_, ok := err.(ErrTaskCommentUpdateKeyConflict)
+	return ok
+}
+
+func (err ErrTaskCommentUpdateKeyConflict) Error() string {
+	return "Idempotency key was already used with a different request"
+}
+
+// ErrCodeTaskCommentUpdateKeyConflict holds the unique world-error code of this error
+const ErrCodeTaskCommentUpdateKeyConflict = 19003
+
+// HTTPError holds the http error description
+func (err ErrTaskCommentUpdateKeyConflict) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeTaskCommentUpdateKeyConflict,
+		Message:  "This idempotency key was already used with a different request. Use a new key for a new request.",
+	}
+}
+
+// ErrTaskCommentUpdateKeyInFlight represents an error where a concurrent
+// request with the same idempotency key did not leave a receipt, so the
+// outcome of that key is unknown and the request should be retried.
+type ErrTaskCommentUpdateKeyInFlight struct {
+	IdempotencyKey string
+}
+
+// IsErrTaskCommentUpdateKeyInFlight checks if an error is ErrTaskCommentUpdateKeyInFlight.
+func IsErrTaskCommentUpdateKeyInFlight(err error) bool {
+	_, ok := err.(ErrTaskCommentUpdateKeyInFlight)
+	return ok
+}
+
+func (err ErrTaskCommentUpdateKeyInFlight) Error() string {
+	return "A concurrent request with the same idempotency key did not complete"
+}
+
+// ErrCodeTaskCommentUpdateKeyInFlight holds the unique world-error code of this error
+const ErrCodeTaskCommentUpdateKeyInFlight = 19004
+
+// HTTPError holds the http error description
+func (err ErrTaskCommentUpdateKeyInFlight) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeTaskCommentUpdateKeyInFlight,
+		Message:  "A concurrent request with the same idempotency key did not complete. Retry the request with the same key.",
+	}
+}

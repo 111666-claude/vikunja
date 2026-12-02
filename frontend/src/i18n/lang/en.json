@@ -1760,7 +1760,10 @@
     "14205": "The Planka URL points to a private or local network address, which Vikunja blocks by default. An administrator can allow it by setting outgoingrequests.allownonroutableips to true.",
     "15002": "This account at the identity provider is already linked to another Vikunja account.",
     "15003": "You already linked an account of this provider. Unlink it first.",
-    "15004": "This linked account does not exist."
+    "15004": "This linked account does not exist.",
+    "19002": "An idempotency key is required for this operation.",
+    "19003": "This idempotency key was already used with a different request. Use a new key for a new request.",
+    "19004": "A concurrent request with the same idempotency key did not complete. Retry the request with the same key."
   },
   "about": {
     "title": "About",
