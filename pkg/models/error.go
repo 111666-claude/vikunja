@@ -3373,3 +3373,69 @@ func (err ErrUserDataExportDoesNotExist) HTTPError() web.HTTPError {
 		Message:  "No user data export found.",
 	}
 }
+
+// ErrProjectExportAttachmentMissing means an attachment row referenced by an
+// exported task has no metadata row or no stored blob. A project export never
+// silently skips an attachment, so this fails the whole archive.
+type ErrProjectExportAttachmentMissing struct {
+	AttachmentID int64
+	FileID       int64
+}
+
+// IsErrProjectExportAttachmentMissing checks if an error is ErrProjectExportAttachmentMissing.
+func IsErrProjectExportAttachmentMissing(err error) bool {
+	_, ok := err.(ErrProjectExportAttachmentMissing)
+	return ok
+}
+
+func (err ErrProjectExportAttachmentMissing) Error() string {
+	return fmt.Sprintf("attachment %d references file %d which is missing", err.AttachmentID, err.FileID)
+}
+
+// ErrCodeProjectExportAttachmentMissing holds the unique world-error code of this error
+const ErrCodeProjectExportAttachmentMissing = 20001
+
+// HTTPError holds the http error description
+func (err ErrProjectExportAttachmentMissing) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeProjectExportAttachmentMissing,
+		Message:  "An attachment of this project is missing its stored file; the export was not created.",
+	}
+}
+
+// ErrProjectExportIncomplete means the archive could not be finished or its
+// on-disk bytes did not match what was written — for example the client
+// disconnected, or a write failed halfway. No partial archive is delivered.
+type ErrProjectExportIncomplete struct {
+	Err error
+}
+
+// IsErrProjectExportIncomplete checks if an error is ErrProjectExportIncomplete.
+func IsErrProjectExportIncomplete(err error) bool {
+	_, ok := err.(ErrProjectExportIncomplete)
+	return ok
+}
+
+func (err ErrProjectExportIncomplete) Error() string {
+	if err.Err == nil {
+		return "the project export could not be completed"
+	}
+	return fmt.Sprintf("the project export could not be completed: %s", err.Err)
+}
+
+func (err ErrProjectExportIncomplete) Unwrap() error {
+	return err.Err
+}
+
+// ErrCodeProjectExportIncomplete holds the unique world-error code of this error
+const ErrCodeProjectExportIncomplete = 20002
+
+// HTTPError holds the http error description
+func (err ErrProjectExportIncomplete) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusInternalServerError,
+		Code:     ErrCodeProjectExportIncomplete,
+		Message:  "The project export could not be completed; no partial archive was delivered.",
+	}
+}
