@@ -725,6 +725,10 @@ export type ErrorDetail = {
 
 export type File = {
     /**
+     * The SHA-256 checksum of the file's content, hex-encoded. Empty for files stored before checksums were recorded.
+     */
+    readonly checksum?: string;
+    /**
      * A timestamp when this file was uploaded.
      */
     readonly created?: string;
@@ -2520,6 +2524,10 @@ export type TaskAttachment = {
      * The unique, numeric id of this attachment.
      */
     readonly id?: number;
+    /**
+     * The idempotency key this attachment was uploaded with, unique within the task. Absent when the upload did not pass one.
+     */
+    readonly idempotency_key?: string;
     /**
      * The id of the task this attachment belongs to. Taken from the URL, not the body.
      */
@@ -10450,6 +10458,10 @@ export type TaskAttachmentsListResponse = TaskAttachmentsListResponses[keyof Tas
 export type TaskAttachmentsUploadData = {
     body: {
         files: Array<Blob | File>;
+        /**
+         * Optional idempotency keys, one per file in the same order as the "files" parts (fewer keys than files leaves the rest without one; extra keys are ignored). A key is unique within the task: retrying an upload with the same key returns the attachment created by the first upload instead of storing a duplicate. Keys only deduplicate when present — uploads without a key always create a new attachment, even with identical content.
+         */
+        idempotency_keys?: Array<string> | null;
     };
     path: {
         /**

@@ -29,6 +29,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
@@ -54,6 +55,22 @@ func multipartFilesBody(t *testing.T, files map[string][]byte) (*bytes.Buffer, s
 		_, err = fw.Write(content)
 		require.NoError(t, err)
 	}
+	require.NoError(t, w.Close())
+	return buf, w.FormDataContentType()
+}
+
+// multipartKeyedFileBody builds a multipart body with one file under "files"
+// and one idempotency key under "idempotency_keys", zipped by index like the
+// v2 upload handler expects.
+func multipartKeyedFileBody(t *testing.T, filename string, content []byte, idempotencyKey string) (*bytes.Buffer, string) {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	w := multipart.NewWriter(buf)
+	fw, err := w.CreateFormFile("files", filename)
+	require.NoError(t, err)
+	_, err = fw.Write(content)
+	require.NoError(t, err)
+	require.NoError(t, w.WriteField("idempotency_keys", idempotencyKey))
 	require.NoError(t, w.Close())
 	return buf, w.FormDataContentType()
 }
@@ -282,6 +299,167 @@ func TestTaskAttachmentsV2(t *testing.T) {
 		body, contentType := multipartFilesBody(t, map[string][]byte{"x.txt": []byte("x")})
 		rec := uploadAttachmentRequest(t, e, "1", body, contentType, "")
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, "body: %s", rec.Body.String())
+	})
+}
+
+// fixedUploadContent is a fixed byte stream with a pinned sha256, so the
+// checksum assertions do not depend on the implementation under test.
+var fixedUploadContent = []byte("The quick brown fox jumps over the lazy dog")
+
+const fixedUploadChecksum = "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+
+type attachmentUploadResponse struct {
+	Success []*models.TaskAttachment `json:"success"`
+	Errors  []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+func uploadFixedKeyed(t *testing.T, e *echo.Echo, token, key string) (rec *httptest.ResponseRecorder, resp *attachmentUploadResponse) {
+	t.Helper()
+	body, contentType := multipartKeyedFileBody(t, "fixed.bin", fixedUploadContent, key)
+	rec = uploadAttachmentRequest(t, e, "1", body, contentType, token)
+	require.Equal(t, http.StatusCreated, rec.Code, "body: %s", rec.Body.String())
+	resp = &attachmentUploadResponse{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), resp))
+	require.Empty(t, resp.Errors, "upload reported per-file errors: %+v", resp.Errors)
+	require.Len(t, resp.Success, 1)
+	return rec, resp
+}
+
+func TestTaskAttachmentsV2_Checksum(t *testing.T) {
+	t.Run("upload response carries the sha256 of the content", func(t *testing.T) {
+		e, err := setupTestEnv()
+		require.NoError(t, err)
+		token := humaTokenFor(t, &testuser1)
+
+		_, resp := uploadFixedKeyed(t, e, token, "")
+		require.NotNil(t, resp.Success[0].File)
+		assert.Equal(t, fixedUploadChecksum, resp.Success[0].File.Checksum)
+	})
+
+	t.Run("list response carries the same checksum", func(t *testing.T) {
+		e, err := setupTestEnv()
+		require.NoError(t, err)
+		token := humaTokenFor(t, &testuser1)
+
+		_, uploadResp := uploadFixedKeyed(t, e, token, "")
+
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/tasks/1/attachments", "", token, "")
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		var listResp struct {
+			Items []*models.TaskAttachment `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &listResp))
+
+		var listed *models.TaskAttachment
+		for _, item := range listResp.Items {
+			if item.ID == uploadResp.Success[0].ID {
+				listed = item
+			}
+		}
+		require.NotNil(t, listed, "the uploaded attachment must appear in the list")
+		require.NotNil(t, listed.File)
+		assert.Equal(t, fixedUploadChecksum, listed.File.Checksum,
+			"the list endpoint must expose the same checksum the upload returned")
+	})
+}
+
+func TestTaskAttachmentsV2_IdempotencyKey(t *testing.T) {
+	t.Run("a retried key returns the same attachment metadata", func(t *testing.T) {
+		e, err := setupTestEnv()
+		require.NoError(t, err)
+		token := humaTokenFor(t, &testuser1)
+
+		_, first := uploadFixedKeyed(t, e, token, "retry-key")
+		_, second := uploadFixedKeyed(t, e, token, "retry-key")
+
+		assert.Equal(t, first.Success[0].ID, second.Success[0].ID)
+		assert.Equal(t, first.Success[0].File.ID, second.Success[0].File.ID)
+		assert.Equal(t, fixedUploadChecksum, second.Success[0].File.Checksum)
+		require.NotNil(t, second.Success[0].IdempotencyKey)
+		assert.Equal(t, "retry-key", *second.Success[0].IdempotencyKey)
+
+		// The task must hold exactly one attachment under the key.
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/tasks/1/attachments", "", token, "")
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		var listResp struct {
+			Items []*models.TaskAttachment `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &listResp))
+		keyed := 0
+		for _, item := range listResp.Items {
+			if item.IdempotencyKey != nil && *item.IdempotencyKey == "retry-key" {
+				keyed++
+			}
+		}
+		assert.Equal(t, 1, keyed, "the retried upload must not store a second attachment")
+	})
+
+	t.Run("concurrent retries with the same key store one attachment", func(t *testing.T) {
+		e, err := setupTestEnv()
+		require.NoError(t, err)
+		token := humaTokenFor(t, &testuser1)
+
+		body, contentType := multipartKeyedFileBody(t, "fixed.bin", fixedUploadContent, "concurrent-key")
+		bodyBytes := body.Bytes()
+
+		const retries = 4
+		recs := make([]*httptest.ResponseRecorder, retries)
+		var wg sync.WaitGroup
+		for i := range retries {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				req := httptest.NewRequest(http.MethodPost, "/api/v2/tasks/1/attachments", bytes.NewReader(bodyBytes))
+				req.Header.Set("Content-Type", contentType)
+				req.Header.Set("Authorization", "Bearer "+token)
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+				recs[i] = rec
+			}()
+		}
+		wg.Wait()
+
+		ids := make([]int64, retries)
+		for i, rec := range recs {
+			require.Equal(t, http.StatusCreated, rec.Code, "body: %s", rec.Body.String())
+			resp := &attachmentUploadResponse{}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), resp))
+			require.Empty(t, resp.Errors, "upload reported per-file errors: %+v", resp.Errors)
+			require.Len(t, resp.Success, 1)
+			ids[i] = resp.Success[0].ID
+		}
+		for _, id := range ids {
+			assert.Equal(t, ids[0], id, "every concurrent retry must return the same attachment")
+		}
+
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/tasks/1/attachments", "", token, "")
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		var listResp struct {
+			Items []*models.TaskAttachment `json:"items"`
+			Total int64                    `json:"total"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &listResp))
+		keyed := 0
+		for _, item := range listResp.Items {
+			if item.IdempotencyKey != nil && *item.IdempotencyKey == "concurrent-key" {
+				keyed++
+			}
+		}
+		assert.Equal(t, 1, keyed, "concurrent same-key retries must store exactly one attachment")
+	})
+
+	t.Run("identical content without a key is stored independently", func(t *testing.T) {
+		e, err := setupTestEnv()
+		require.NoError(t, err)
+		token := humaTokenFor(t, &testuser1)
+
+		_, first := uploadFixedKeyed(t, e, token, "")
+		_, second := uploadFixedKeyed(t, e, token, "")
+		assert.NotEqual(t, first.Success[0].ID, second.Success[0].ID)
+		assert.Equal(t, fixedUploadChecksum, first.Success[0].File.Checksum)
+		assert.Equal(t, fixedUploadChecksum, second.Success[0].File.Checksum)
 	})
 }
 

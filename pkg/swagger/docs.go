@@ -9335,6 +9335,9 @@ const docTemplate = `{
         "files.File": {
             "type": "object",
             "properties": {
+                "checksum": {
+                    "type": "string"
+                },
                 "created": {
                     "type": "string"
                 },
@@ -10469,6 +10472,10 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "idempotency_key": {
+                    "description": "IdempotencyKey is the key the attachment was uploaded with, unique within the task.\nIt is empty when the upload did not pass one.",
+                    "type": "string"
                 },
                 "task_id": {
                     "type": "integer"

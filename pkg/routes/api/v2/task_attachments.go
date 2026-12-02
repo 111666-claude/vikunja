@@ -43,6 +43,8 @@ type taskAttachmentUploadInput struct {
 	// so there is no part content-type allow-list to enforce here (unlike the avatar endpoint).
 	RawBody huma.MultipartFormFiles[struct {
 		Files []huma.FormFile `form:"files" required:"true" doc:"One or more files to upload as task attachments. Send multiple parts under the same \"files\" field to upload several at once."`
+		// Zipped with files by index: idempotency_keys[i] applies to files[i].
+		IdempotencyKeys []string `form:"idempotency_keys" required:"false" doc:"Optional idempotency keys, one per file in the same order as the \"files\" parts (fewer keys than files leaves the rest without one; extra keys are ignored). A key is unique within the task: retrying an upload with the same key returns the attachment created by the first upload instead of storing a duplicate. Keys only deduplicate when present — uploads without a key always create a new attachment, even with identical content."`
 	}]
 }
 
@@ -72,7 +74,7 @@ func RegisterTaskAttachmentRoutes(api huma.API) {
 	Register(api, withUploadLimits(huma.Operation{
 		OperationID: "task-attachments-upload",
 		Summary:     "Upload task attachments",
-		Description: "Uploads one or more files as attachments to a task via multipart/form-data under the \"files\" field. Requires write access to the task. Each file is processed independently: a file that fails (for example, exceeding the configured size limit) is reported in the errors list while the others still succeed, so the request returns 201 even on a partial upload. The max size per file is the server's configured file size limit.",
+		Description: "Uploads one or more files as attachments to a task via multipart/form-data under the \"files\" field. Requires write access to the task. Each file is processed independently: a file that fails (for example, exceeding the configured size limit) is reported in the errors list while the others still succeed, so the request returns 201 even on a partial upload. The max size per file is the server's configured file size limit. The response includes the SHA-256 checksum of each stored file. The optional \"idempotency_keys\" field deduplicates retries within the task: a repeated key returns the first upload's attachment instead of creating a duplicate.",
 		Method:      http.MethodPost,
 		Path:        "/tasks/{task}/attachments",
 		Tags:        tags,
@@ -171,12 +173,17 @@ func taskAttachmentsUpload(ctx context.Context, in *taskAttachmentUploadInput) (
 	defer s.Close()
 
 	formFiles := in.RawBody.Data().Files
+	keys := in.RawBody.Data().IdempotencyKeys
 	uploads := make([]*models.AttachmentToUpload, 0, len(formFiles))
-	for _, file := range formFiles {
-		uploads = append(uploads, &models.AttachmentToUpload{Reader: file, Filename: file.Filename, Size: uint64(file.Size)})
+	for i, file := range formFiles {
+		upload := &models.AttachmentToUpload{Reader: file, Filename: file.Filename, Size: uint64(file.Size)}
+		if i < len(keys) {
+			upload.IdempotencyKey = keys[i]
+		}
+		uploads = append(uploads, upload)
 	}
 
-	success, failures, err := models.UploadTaskAttachments(s, a, in.TaskID, uploads)
+	success, failures, err := models.UploadTaskAttachments(ctx, s, a, in.TaskID, uploads)
 	if err != nil {
 		_ = s.Rollback()
 		events.CleanupPending(s)

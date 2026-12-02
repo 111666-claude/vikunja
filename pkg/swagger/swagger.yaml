@@ -153,6 +153,8 @@ definitions:
     - AttrIgnore
   files.File:
     properties:
+      checksum:
+        type: string
       created:
         type: string
       id:
@@ -1027,6 +1029,11 @@ definitions:
         $ref: '#/definitions/files.File'
       id:
         type: integer
+      idempotency_key:
+        description: |-
+          IdempotencyKey is the key the attachment was uploaded with, unique within the task.
+          It is empty when the upload did not pass one.
+        type: string
       task_id:
         type: integer
     type: object

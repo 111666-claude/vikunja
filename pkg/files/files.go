@@ -39,10 +39,11 @@ import (
 
 // File holds all information about a file
 type File struct {
-	ID   int64  `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true" doc:"The unique, numeric id of this file."`
-	Name string `xorm:"text not null" json:"name" readOnly:"true" doc:"The original name of the uploaded file."`
-	Mime string `xorm:"text null" json:"mime" readOnly:"true" doc:"The detected mime type of the file."`
-	Size uint64 `xorm:"bigint not null" json:"size" readOnly:"true" doc:"The size of the file in bytes."`
+	ID       int64  `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true" doc:"The unique, numeric id of this file."`
+	Name     string `xorm:"text not null" json:"name" readOnly:"true" doc:"The original name of the uploaded file."`
+	Mime     string `xorm:"text null" json:"mime" readOnly:"true" doc:"The detected mime type of the file."`
+	Size     uint64 `xorm:"bigint not null" json:"size" readOnly:"true" doc:"The size of the file in bytes."`
+	Checksum string `xorm:"varchar(64) null" json:"checksum" readOnly:"true" doc:"The SHA-256 checksum of the file's content, hex-encoded. Empty for files stored before checksums were recorded."`
 
 	Created     time.Time `xorm:"created" json:"created" readOnly:"true" doc:"A timestamp when this file was uploaded."`
 	CreatedByID int64     `xorm:"bigint not null" json:"-"`
@@ -193,14 +194,24 @@ func CreateWithMimeAndSession(s *xorm.Session, f io.ReadSeeker, realname string,
 		return
 	}
 
-	// Save the file to storage with its new ID as path
-	err = file.Save(f)
+	// Save the file to storage with its new ID as path, hashing the stream as it goes.
+	hashed := newHashingReadSeeker(f)
+	err = file.Save(hashed)
 	if err != nil {
 		// Callers may still commit the session, which would persist a blobless row.
 		if _, delErr := s.Where("id = ?", file.ID).Delete(&File{}); delErr != nil {
 			err = errors.Join(err, fmt.Errorf("failed to remove file row after save error: %w", delErr))
 		}
 		return nil, err
+	}
+
+	file.Checksum = hashed.sum()
+	if _, err := s.Cols("checksum").Where("id = ?", file.ID).Update(file); err != nil {
+		// Same cleanup as a failed save: never leave a row behind that lies about the file.
+		if _, delErr := s.Where("id = ?", file.ID).Delete(&File{}); delErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to remove file row after checksum error: %w", delErr))
+		}
+		return nil, fmt.Errorf("failed to store the checksum of file %d: %w", file.ID, err)
 	}
 	return file, nil
 }

@@ -20,6 +20,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -31,6 +32,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/db"
@@ -53,6 +55,10 @@ type TaskAttachment struct {
 	ID     int64 `xorm:"bigint autoincr not null unique pk" json:"id" param:"attachment" readOnly:"true" doc:"The unique, numeric id of this attachment."`
 	TaskID int64 `xorm:"bigint not null" json:"task_id" param:"task" readOnly:"true" doc:"The id of the task this attachment belongs to. Taken from the URL, not the body."`
 	FileID int64 `xorm:"bigint not null index" json:"-"`
+
+	// IdempotencyKey is the key the attachment was uploaded with, unique within the task.
+	// It is empty when the upload did not pass one.
+	IdempotencyKey *string `xorm:"varchar(255) null" json:"idempotency_key,omitempty" readOnly:"true" doc:"The idempotency key this attachment was uploaded with, unique within the task. Absent when the upload did not pass one."` // nil maps to SQL NULL so the unique index on (task_id, idempotency_key) never applies to keyless uploads
 
 	CreatedByID int64      `xorm:"bigint not null" json:"-"`
 	CreatedBy   *user.User `xorm:"-" json:"created_by" readOnly:"true" doc:"The user who uploaded this attachment."`
@@ -128,13 +134,21 @@ type AttachmentToUpload struct {
 	Reader   io.ReadSeeker
 	Filename string
 	Size     uint64
+	// IdempotencyKey deduplicates retries within the task: an empty key always
+	// creates a new attachment, a non-empty key returns the existing attachment
+	// uploaded under it instead of storing the file again.
+	IdempotencyKey string
 }
 
 // UploadTaskAttachments checks create access to the task, then stores each file,
 // collecting per-file failures rather than aborting. The caller owns the session
 // and the commit. A returned err means the request as a whole failed (e.g.
 // forbidden); per-file failures come back in failures instead.
-func UploadTaskAttachments(s *xorm.Session, a web.Auth, taskID int64, uploads []*AttachmentToUpload) (success []*TaskAttachment, failures []error, err error) {
+//
+// Uploads with an idempotency key do not use the caller's session: each commits
+// in its own transaction (see getOrCreateKeyedAttachment), so they survive a
+// rollback of the rest of the request — a retry must be able to find them.
+func UploadTaskAttachments(ctx context.Context, s *xorm.Session, a web.Auth, taskID int64, uploads []*AttachmentToUpload) (success []*TaskAttachment, failures []error, err error) {
 	ta := &TaskAttachment{TaskID: taskID}
 	can, err := ta.CanCreate(s, a)
 	if err != nil {
@@ -145,14 +159,110 @@ func UploadTaskAttachments(s *xorm.Session, a web.Auth, taskID int64, uploads []
 	}
 
 	for _, upload := range uploads {
-		attachment := &TaskAttachment{TaskID: taskID}
-		if err := attachment.NewAttachment(s, upload.Reader, upload.Filename, upload.Size, a); err != nil {
+		var attachment *TaskAttachment
+		if upload.IdempotencyKey != "" {
+			attachment, err = getOrCreateKeyedAttachment(ctx, a, taskID, upload)
+		} else {
+			attachment = &TaskAttachment{TaskID: taskID}
+			err = attachment.NewAttachment(s, upload.Reader, upload.Filename, upload.Size, a)
+		}
+		if err != nil {
 			failures = append(failures, err)
 			continue
 		}
 		success = append(success, attachment)
 	}
 	return success, failures, nil
+}
+
+// keyedAttachmentLocks serializes same-key uploads within this process. A fixed
+// stripe count keeps memory bounded; a hash collision only serializes unrelated
+// keys against each other. The unique index on (task_id, idempotency_key) is
+// the backstop for races across processes.
+var keyedAttachmentLocks [256]sync.Mutex
+
+func keyedAttachmentLock(taskID int64, key string) *sync.Mutex {
+	sum := sha256.Sum256([]byte(strconv.FormatInt(taskID, 10) + "\x00" + key))
+	return &keyedAttachmentLocks[sum[0]]
+}
+
+// getOrCreateKeyedAttachment returns the attachment already uploaded under the
+// key, or uploads the file and commits it in its own session. The lock is held
+// across the commit so a concurrent same-key retry always observes either the
+// committed row or nothing — never an uncommitted insert it would duplicate.
+func getOrCreateKeyedAttachment(ctx context.Context, a web.Auth, taskID int64, upload *AttachmentToUpload) (*TaskAttachment, error) {
+	lock := keyedAttachmentLock(taskID, upload.IdempotencyKey)
+	lock.Lock()
+	defer lock.Unlock()
+
+	existing, err := findKeyedAttachment(taskID, upload.IdempotencyKey)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return existing, nil
+	}
+
+	s := db.NewSession()
+	defer s.Close()
+
+	attachment := &TaskAttachment{TaskID: taskID, IdempotencyKey: &upload.IdempotencyKey}
+	if err := attachment.NewAttachment(s, upload.Reader, upload.Filename, upload.Size, a); err != nil {
+		_ = s.Rollback()
+		events.CleanupPending(s)
+		// A concurrent uploader on another process won the unique index race;
+		// its row is committed by the time the constraint fires.
+		if isKeyedAttachmentConflict(err) {
+			if existing, findErr := findKeyedAttachment(taskID, upload.IdempotencyKey); findErr == nil && existing != nil {
+				return existing, nil
+			}
+		}
+		return nil, err
+	}
+	if err := s.Commit(); err != nil {
+		_ = s.Rollback()
+		events.CleanupPending(s)
+		return nil, err
+	}
+	events.DispatchPending(ctx, s)
+
+	// Re-read so the first upload and every later retry return identical metadata.
+	return findKeyedAttachment(taskID, upload.IdempotencyKey)
+}
+
+// findKeyedAttachment returns the attachment of the task uploaded under the
+// idempotency key, fully loaded like ReadOne returns it, or nil when none exists.
+func findKeyedAttachment(taskID int64, key string) (*TaskAttachment, error) {
+	s := db.NewSession()
+	defer s.Close()
+
+	attachment := &TaskAttachment{}
+	exists, err := s.Where("task_id = ? AND idempotency_key = ?", taskID, key).Get(attachment)
+	if err != nil {
+		_ = s.Rollback()
+		return nil, err
+	}
+	if !exists {
+		_ = s.Rollback()
+		return nil, nil
+	}
+	if err := attachment.ReadOne(s, nil); err != nil {
+		_ = s.Rollback()
+		return nil, err
+	}
+	if err := s.Commit(); err != nil {
+		_ = s.Rollback()
+		return nil, err
+	}
+	return attachment, nil
+}
+
+// isKeyedAttachmentConflict matches on the column name because SQLite reports
+// unique violations as "UNIQUE constraint failed: task_attachments.idempotency_key"
+// and never names the index, while MySQL and PostgreSQL name the index — both
+// spellings contain the column name.
+func isKeyedAttachmentConflict(err error) bool {
+	return db.IsUniqueConstraintError(err, "idempotency_key")
 }
 
 // TaskAttachmentPreview is an encoded preview image. The caller must close it.

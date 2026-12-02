@@ -82,7 +82,7 @@ func UploadTaskAttachment(c *echo.Context) error {
 		uploads = append(uploads, &models.AttachmentToUpload{Reader: f, Filename: file.Filename, Size: uint64(file.Size)})
 	}
 
-	success, failures, err := models.UploadTaskAttachments(s, auth, taskAttachment.TaskID, uploads)
+	success, failures, err := models.UploadTaskAttachments(c.Request().Context(), s, auth, taskAttachment.TaskID, uploads)
 	if err != nil {
 		_ = s.Rollback()
 		events.CleanupPending(s)

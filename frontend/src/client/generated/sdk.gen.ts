@@ -2816,7 +2816,7 @@ export const taskAttachmentsList = <ThrowOnError extends boolean = true>(options
 /**
  * Upload task attachments
  *
- * Uploads one or more files as attachments to a task via multipart/form-data under the "files" field. Requires write access to the task. Each file is processed independently: a file that fails (for example, exceeding the configured size limit) is reported in the errors list while the others still succeed, so the request returns 201 even on a partial upload. The max size per file is the server's configured file size limit.
+ * Uploads one or more files as attachments to a task via multipart/form-data under the "files" field. Requires write access to the task. Each file is processed independently: a file that fails (for example, exceeding the configured size limit) is reported in the errors list while the others still succeed, so the request returns 201 even on a partial upload. The max size per file is the server's configured file size limit. The response includes the SHA-256 checksum of each stored file. The optional "idempotency_keys" field deduplicates retries within the task: a repeated key returns the first upload's attachment instead of creating a duplicate.
  */
 export const taskAttachmentsUpload = <ThrowOnError extends boolean = true>(options: Options<TaskAttachmentsUploadData, ThrowOnError>): RequestResult<TaskAttachmentsUploadResponses, TaskAttachmentsUploadErrors, ThrowOnError> => (options.client ?? client).post<TaskAttachmentsUploadResponses, TaskAttachmentsUploadErrors, ThrowOnError>({
     ...formDataBodySerializer,
