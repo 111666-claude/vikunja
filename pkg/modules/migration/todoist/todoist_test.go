@@ -740,6 +740,92 @@ func TestConvertTodoistToVikunjaFailsOnSpoolError(t *testing.T) {
 	assert.True(t, migration.IsErrSpoolFailed(err), "got %v", err)
 }
 
+func TestConvertTodoistToVikunjaSkipsLoginPageAttachments(t *testing.T) {
+	prevAllowNonRoutable := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
+	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
+	t.Cleanup(func() {
+		config.OutgoingRequestsAllowNonRoutableIPs.Set(prevAllowNonRoutable)
+	})
+
+	loginPage := `<!DOCTYPE html><html><head><title>Log in to Todoist</title></head><body><form>password</form></body></html>`
+	fileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/real-file.txt":
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte("real content"))
+		case "/redirect-file.txt":
+			// A legitimate redirect still resolves to the file
+			http.Redirect(w, r, "/real-file.txt", http.StatusFound)
+		case "/protected-file.pdf":
+			// An expired or unauthenticated download answers 200 with the login page
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(loginPage))
+		case "/authwall-file.png":
+			// Or redirects to it
+			http.Redirect(w, r, "/login", http.StatusFound)
+		case "/login":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(loginPage))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(fileServer.Close)
+
+	makeNote := func(id, name, fileType, url string) *note {
+		return &note{
+			ID:      id,
+			ItemID:  "400000001",
+			Content: "A note for " + name,
+			FileAttachment: &fileAttachment{
+				FileName:    name,
+				FileType:    fileType,
+				FileURL:     fileServer.URL + url,
+				UploadState: "completed",
+			},
+		}
+	}
+
+	testSync := &sync{
+		Projects: []*project{
+			{
+				ID:   "396936926",
+				Name: "Project1",
+			},
+		},
+		Items: []*item{
+			{
+				ID:        "400000001",
+				ProjectID: "396936926",
+				Content:   "Task1",
+			},
+		},
+		Notes: []*note{
+			makeNote("101478", "real-file.txt", "text/plain", "/real-file.txt"),
+			makeNote("101479", "protected-file.pdf", "application/pdf", "/protected-file.pdf"),
+			makeNote("101480", "redirect-file.txt", "text/plain", "/redirect-file.txt"),
+			makeNote("101481", "authwall-file.png", "image/png", "/authwall-file.png"),
+		},
+	}
+	spool, err := migration.NewSpooledFiles()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, spool.Close())
+	})
+
+	hierachie, err := convertTodoistToVikunja(testSync, make(map[string]*doneItem), spool)
+	require.NoError(t, err)
+	require.Len(t, hierachie, 2)
+	require.Len(t, hierachie[1].Tasks, 1)
+
+	// The login pages are skipped, the direct file and the legitimate redirect migrate.
+	attachments := hierachie[1].Tasks[0].Attachments
+	require.Len(t, attachments, 2)
+	names := []string{attachments[0].File.Name, attachments[1].File.Name}
+	assert.Contains(t, names, "real-file.txt")
+	assert.Contains(t, names, "redirect-file.txt")
+}
+
 func TestConvertTodoistToVikunjaSkipsFailedDownload(t *testing.T) {
 	prevAllowNonRoutable := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
 	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")

@@ -100,6 +100,24 @@ func (err *ErrSpoolFailed) Unwrap() error {
 	return err.Err
 }
 
+// ErrAttachmentContentMismatch is returned when a downloaded attachment does not look like
+// the file the source declared - hosts answer expired or unauthenticated attachment urls
+// with a login page (status 200 or a redirect), and that html must not become the attachment.
+type ErrAttachmentContentMismatch struct {
+	Name   string
+	Reason string
+}
+
+func (err *ErrAttachmentContentMismatch) Error() string {
+	return fmt.Sprintf("the downloaded attachment %q does not match the declared file: %s", err.Name, err.Reason)
+}
+
+// IsErrAttachmentContentMismatch checks if an error is or wraps ErrAttachmentContentMismatch
+func IsErrAttachmentContentMismatch(err error) bool {
+	var mismatch *ErrAttachmentContentMismatch
+	return errors.As(err, &mismatch)
+}
+
 // ErrMigrationAlreadyRunning includes the migrator holding the account-wide claim.
 type ErrMigrationAlreadyRunning struct {
 	StartedAt    time.Time

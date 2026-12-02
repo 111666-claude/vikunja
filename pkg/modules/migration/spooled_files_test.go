@@ -171,3 +171,103 @@ func TestSpooledFiles(t *testing.T) {
 		assert.Equal(t, 0, spooledFileCount(t, spool))
 	})
 }
+
+func TestSpooledFilesValidatesDownloadedAttachment(t *testing.T) {
+	hc := utils.NewSSRFSafeHTTPClient()
+
+	loginPage := `<!DOCTYPE html><html><head><title>Log in</title></head><body><form>password</form></body></html>`
+
+	newSpool := func(t *testing.T) *SpooledFiles {
+		t.Helper()
+		spool, err := NewSpooledFiles()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = spool.Close() })
+		return spool
+	}
+
+	t.Run("rejects a login page returned with status 200", func(t *testing.T) {
+		spool := newSpool(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(loginPage))
+		}))
+		t.Cleanup(srv.Close)
+
+		_, err := spool.DownloadAttachment(hc, srv.URL+"/report.pdf", nil, "report.pdf", "application/pdf")
+		assert.True(t, IsErrAttachmentContentMismatch(err), "got %v", err)
+		assert.False(t, IsErrSpoolFailed(err), "got %v", err)
+		assert.Equal(t, 0, spooledFileCount(t, spool))
+	})
+
+	t.Run("rejects a login page served with a generic content type", func(t *testing.T) {
+		spool := newSpool(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write([]byte(loginPage))
+		}))
+		t.Cleanup(srv.Close)
+
+		_, err := spool.DownloadAttachment(hc, srv.URL+"/report.pdf", nil, "report.pdf", "application/pdf")
+		assert.True(t, IsErrAttachmentContentMismatch(err), "got %v", err)
+		assert.Equal(t, 0, spooledFileCount(t, spool))
+	})
+
+	t.Run("rejects a redirect to a login page", func(t *testing.T) {
+		spool := newSpool(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/file.txt":
+				http.Redirect(w, r, "/login?next=/file.txt", http.StatusFound)
+			default:
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write([]byte(loginPage))
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		_, err := spool.DownloadAttachment(hc, srv.URL+"/file.txt", nil, "file.txt", "text/plain")
+		assert.True(t, IsErrAttachmentContentMismatch(err), "got %v", err)
+		assert.Equal(t, 0, spooledFileCount(t, spool))
+	})
+
+	t.Run("follows a legitimate redirect to the file", func(t *testing.T) {
+		spool := newSpool(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/file.txt":
+				http.Redirect(w, r, "/download/file.txt", http.StatusFound)
+			default:
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte("real content"))
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		attachment, err := spool.DownloadAttachment(hc, srv.URL+"/file.txt", nil, "file.txt", "text/plain")
+		require.NoError(t, err)
+		assert.Equal(t, uint64(len("real content")), attachment.File.Size)
+		assert.Equal(t, 1, spooledFileCount(t, spool))
+	})
+
+	t.Run("keeps an attachment which is html on purpose", func(t *testing.T) {
+		spool := newSpool(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(loginPage))
+		}))
+		t.Cleanup(srv.Close)
+
+		attachment, err := spool.DownloadAttachment(hc, srv.URL+"/page.html", nil, "page.html", "text/html")
+		require.NoError(t, err)
+		assert.Equal(t, uint64(len(loginPage)), attachment.File.Size)
+		assert.Equal(t, 1, spooledFileCount(t, spool))
+	})
+
+	t.Run("keeps a normal attachment", func(t *testing.T) {
+		spool := newSpool(t)
+		attachment, err := spool.DownloadAttachment(hc, serveFile(t, []byte("content")), nil, "file.txt", "text/plain")
+		require.NoError(t, err)
+		assert.Equal(t, uint64(len("content")), attachment.File.Size)
+		assert.Equal(t, 1, spooledFileCount(t, spool))
+	})
+}

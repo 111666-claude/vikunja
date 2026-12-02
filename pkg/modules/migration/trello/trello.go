@@ -379,6 +379,11 @@ func convertTrelloDataToVikunja(organizationName string, trelloData []*trello.Bo
 							log.Warningf("[Trello Migration] Card attachment %s is too large, skipping it", attachment.ID)
 							continue
 						}
+						if migration.IsErrAttachmentContentMismatch(err) {
+							// A single broken attachment must not fail the whole migration
+							log.Warningf("[Trello Migration] Card attachment %s did not download as the declared file, skipping it: %s", attachment.ID, err)
+							continue
+						}
 						if err != nil {
 							return nil, err
 						}
@@ -408,6 +413,8 @@ func convertTrelloDataToVikunja(organizationName string, trelloData []*trello.Bo
 					switch {
 					case files.IsErrFileIsTooLarge(err):
 						log.Warningf("[Trello Migration] Cover of card %s is too large, skipping it", card.ID)
+					case migration.IsErrAttachmentContentMismatch(err):
+						log.Warningf("[Trello Migration] Cover of card %s did not download as the declared file, skipping it: %s", card.ID, err)
 					case err != nil:
 						return nil, err
 					case coverAttachment.File.Size > 0:

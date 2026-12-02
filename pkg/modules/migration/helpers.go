@@ -65,32 +65,43 @@ func DownloadFile(url string) (*bytes.Buffer, error) {
 // Pass a client with a redirect policy when the headers carry credentials: go replays them across hosts.
 func DownloadFileWithHeadersLimited(hc *http.Client, url string, headers http.Header, maxBytes int64) (*bytes.Buffer, error) {
 	buf := &bytes.Buffer{}
-	if _, err := downloadTo(buf, hc, url, headers, maxBytes); err != nil {
+	if _, _, err := downloadTo(buf, hc, url, headers, maxBytes); err != nil {
 		return nil, err
 	}
 	return buf, nil
 }
 
-func downloadTo(dst io.Writer, hc *http.Client, url string, headers http.Header, maxBytes int64) (int64, error) {
+// downloadMeta describes the response a download ended at, after any redirects.
+type downloadMeta struct {
+	finalURL    string
+	contentType string
+}
+
+func downloadTo(dst io.Writer, hc *http.Client, url string, headers http.Header, maxBytes int64) (int64, downloadMeta, error) {
 	resp, err := getFile(hc, url, headers)
 	if err != nil {
-		return 0, err
+		return 0, downloadMeta{}, err
 	}
 	defer resp.Body.Close()
 
+	meta := downloadMeta{
+		finalURL:    resp.Request.URL.String(),
+		contentType: resp.Header.Get("Content-Type"),
+	}
+
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("could not download %s: %w", url, NewErrUpstreamRequestFailed("upstream", resp.StatusCode, ""))
+		return 0, meta, fmt.Errorf("could not download %s: %w", url, NewErrUpstreamRequestFailed("upstream", resp.StatusCode, ""))
 	}
 
 	read, err := io.Copy(dst, io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
-		return read, err
+		return read, meta, err
 	}
 	if read > maxBytes {
-		return read, files.ErrFileIsTooLarge{Size: uint64(read)} //nolint:gosec // read is never negative
+		return read, meta, files.ErrFileIsTooLarge{Size: uint64(read)} //nolint:gosec // read is never negative
 	}
 
-	return read, nil
+	return read, meta, nil
 }
 
 func getFile(hc *http.Client, url string, headers http.Header) (*http.Response, error) {

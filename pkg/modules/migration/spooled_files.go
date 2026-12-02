@@ -52,18 +52,25 @@ func (s *SpooledFiles) Close() error {
 	return os.RemoveAll(s.dir)
 }
 
-// DownloadAttachment returns files.ErrFileIsTooLarge for a file above files.maxsize.
+// DownloadAttachment returns files.ErrFileIsTooLarge for a file above files.maxsize and
+// ErrAttachmentContentMismatch when the response is a login page or otherwise not the declared file.
 func (s *SpooledFiles) DownloadAttachment(hc *http.Client, url string, headers http.Header, name, mime string) (*models.TaskAttachment, error) {
 	f, err := os.CreateTemp(s.dir, "attachment-*")
 	if err != nil {
 		return nil, &ErrSpoolFailed{Err: err}
 	}
 
-	size, err := downloadTo(spoolWriter{f: f}, hc, url, headers, MaxDownloadSize())
+	size, meta, err := downloadTo(spoolWriter{f: f}, hc, url, headers, MaxDownloadSize())
 	if closeErr := f.Close(); err == nil && closeErr != nil {
 		err = &ErrSpoolFailed{Err: closeErr}
 	}
 	if err != nil {
+		_ = os.Remove(f.Name())
+		return nil, err
+	}
+
+	// A login page or other content which is not the declared file must not be spooled.
+	if err := validateDownloadedAttachment(f.Name(), meta, url, name, mime); err != nil {
 		_ = os.Remove(f.Name())
 		return nil, err
 	}
