@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/web/handler"
@@ -30,6 +31,12 @@ import (
 // projectListBody is the list-response envelope. models.Project.ReadAll
 // returns []*models.Project, so that's the element type.
 type projectListBody struct {
+	// ETag is the validator for this exact page of the caller's accessible
+	// projects. It is bound to the authenticated user and the effective query
+	// parameters (page, per_page, q, expand, is_archived, format); send it
+	// back as If-None-Match to receive a body-less 304 while the list is
+	// unchanged.
+	ETag string `header:"ETag" doc:"Opaque validator for this list page, bound to the requesting user and the query parameters. Echo it in If-None-Match for a 304."`
 	Body Paginated[*models.Project]
 }
 
@@ -40,7 +47,7 @@ func RegisterProjectRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "projects-list",
 		Summary:     "List projects",
-		Description: "Returns the projects the authenticated user has access to (owned plus shared, with child projects of accessible parents), paginated. Archived projects are excluded unless is_archived=true. Pass expand=permissions to include each project's max_permission for the caller.",
+		Description: "Returns the projects the authenticated user has access to (owned plus shared, with child projects of accessible parents), paginated. Archived projects are excluded unless is_archived=true. Pass expand=permissions to include each project's max_permission for the caller. The response carries an ETag bound to the caller and to the page/filter parameters; pass it as If-None-Match on a repeat request to get a body-less 304 when the accessible set is unchanged. A project share, membership or visibility change alters the ETag for the affected caller.",
 		Method:      http.MethodGet,
 		Path:        "/projects",
 		Tags:        tags,
@@ -87,19 +94,20 @@ func init() { AddRouteRegistrar(RegisterProjectRoutes) }
 
 func projectsList(ctx context.Context, in *struct {
 	ListParams
-	Expand     string `query:"expand" enum:"permissions" doc:"If set to \"permissions\", each returned project includes the max permission the requesting user has on it (max_permission). Currently only \"permissions\" is supported."`
-	IsArchived bool   `query:"is_archived" doc:"If true, also returns archived projects."`
-	Format     string `query:"format" enum:"html,markdown" doc:"How rich-text fields are exchanged. See the API description."`
+	Expand      string   `query:"expand" enum:"permissions" doc:"If set to \"permissions\", each returned project includes the max permission the requesting user has on it (max_permission). Currently only \"permissions\" is supported."`
+	IsArchived  bool     `query:"is_archived" doc:"If true, also returns archived projects."`
+	Format      string   `query:"format" enum:"html,markdown" doc:"How rich-text fields are exchanged. See the API description."`
+	IfNoneMatch []string `header:"If-None-Match" doc:"Conditional revalidation: pass the ETag from the previous list response. A matching validator returns 304 Not Modified with no body."`
 }) (*projectListBody, error) {
 	a, err := authFromCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
-	p := &models.Project{
+	projectQuery := &models.Project{
 		Expand:     models.ProjectExpandable(in.Expand),
 		IsArchived: in.IsArchived,
 	}
-	result, _, total, err := handler.DoReadAll(ctx, p, a, in.Q, in.Page, in.PerPage)
+	result, _, total, err := handler.DoReadAll(ctx, projectQuery, a, in.Q, in.Page, in.PerPage)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
@@ -107,10 +115,23 @@ func projectsList(ctx context.Context, in *struct {
 	if !ok {
 		return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T (expected []*models.Project)", result)
 	}
-	for _, p := range items {
-		convertToMarkdown(ctx, &p.Description)
+	for _, proj := range items {
+		convertToMarkdown(ctx, &proj.Description)
 	}
-	return &projectListBody{Body: NewPaginated(items, total, in.Page, in.PerPage)}, nil
+	page := NewPaginated(items, total, in.Page, in.PerPage)
+	querySig := newListQuerySignature().
+		add("page", strconv.Itoa(in.Page)).
+		add("per_page", strconv.Itoa(in.PerPage)).
+		add("q", in.Q).
+		add("expand", in.Expand).
+		add("is_archived", strconv.FormatBool(in.IsArchived)).
+		add("format", in.Format).
+		String()
+	etag, err := listETagHeader(in.IfNoneMatch, "projects", a, querySig, membershipScopeVersion(a), page)
+	if err != nil {
+		return nil, err
+	}
+	return &projectListBody{ETag: etag, Body: page}, nil
 }
 
 // projectReadBody is the read shape. Unlike labels/views, models.Project

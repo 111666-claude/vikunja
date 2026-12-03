@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/web/handler"
@@ -32,6 +33,11 @@ import (
 // models.Label.ReadAll returns; TaskID is json:"-", so the wire shape
 // matches plain Label.
 type labelListBody struct {
+	// ETag is the validator for this exact page of the caller's visible
+	// labels. It is bound to the authenticated user and the effective query
+	// parameters (page, per_page, q, format); send it back as If-None-Match
+	// to receive a body-less 304 while the list is unchanged.
+	ETag string `header:"ETag" doc:"Opaque validator for this list page, bound to the requesting user and the query parameters. Echo it in If-None-Match for a 304."`
 	Body Paginated[*models.LabelWithTaskID]
 }
 
@@ -42,7 +48,7 @@ func RegisterLabelRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "labels-list",
 		Summary:     "List labels",
-		Description: "Returns the labels visible to the authenticated user — their own plus any used on tasks they can access. Not a global list.",
+		Description: "Returns the labels visible to the authenticated user — their own plus any used on tasks they can access. Not a global list. The response carries an ETag bound to the caller and to the page/filter parameters; pass it as If-None-Match on a repeat request to get a body-less 304 when the visible set is unchanged. Membership, share or visibility changes that alter the visible labels change the ETag.",
 		Method:      http.MethodGet,
 		Path:        "/labels",
 		Tags:        tags,
@@ -89,7 +95,8 @@ func init() { AddRouteRegistrar(RegisterLabelRoutes) }
 
 func labelsList(ctx context.Context, in *struct {
 	ListParams
-	Format string `query:"format" enum:"html,markdown" doc:"How rich-text fields are exchanged. See the API description."`
+	Format      string   `query:"format" enum:"html,markdown" doc:"How rich-text fields are exchanged. See the API description."`
+	IfNoneMatch []string `header:"If-None-Match" doc:"Conditional revalidation: pass the ETag from the previous list response. A matching validator returns 304 Not Modified with no body."`
 }) (*labelListBody, error) {
 	a, err := authFromCtx(ctx)
 	if err != nil {
@@ -106,7 +113,18 @@ func labelsList(ctx context.Context, in *struct {
 	for _, l := range items {
 		convertToMarkdown(ctx, &l.Description)
 	}
-	return &labelListBody{Body: NewPaginated(items, total, in.Page, in.PerPage)}, nil
+	page := NewPaginated(items, total, in.Page, in.PerPage)
+	querySig := newListQuerySignature().
+		add("page", strconv.Itoa(in.Page)).
+		add("per_page", strconv.Itoa(in.PerPage)).
+		add("q", in.Q).
+		add("format", in.Format).
+		String()
+	etag, err := listETagHeader(in.IfNoneMatch, "labels", a, querySig, membershipScopeVersion(a), page)
+	if err != nil {
+		return nil, err
+	}
+	return &labelListBody{ETag: etag, Body: page}, nil
 }
 
 type labelReadBody struct {

@@ -28,6 +28,10 @@ import (
 )
 
 type userListBody struct {
+	// ETag is the validator for this search result page, bound to the
+	// authenticated requester and the q filter. Echo it in If-None-Match for
+	// a body-less 304 when the discoverable user set is unchanged.
+	ETag string `header:"ETag" doc:"Opaque validator for this user-search result, bound to the requesting user and the q parameter. Echo it in If-None-Match for a 304."`
 	Body Paginated[*user.User]
 }
 
@@ -37,7 +41,7 @@ func RegisterUserSearchRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "users-search",
 		Summary:     "Search users",
-		Description: "Searches users by username, name or full email. Matching by name or email requires the target user to have made themselves discoverable, unless both users share an external (OIDC/LDAP) team. Email addresses are never returned.",
+		Description: "Searches users by username, name or full email. Matching by name or email requires the target user to have made themselves discoverable, unless both users share an external (OIDC/LDAP) team. Email addresses are never returned. The response carries an ETag bound to the caller and the q filter; pass it as If-None-Match on a repeat request to get a body-less 304 when the result set is unchanged.",
 		Method:      http.MethodGet,
 		Path:        "/users",
 		Tags:        []string{"user"},
@@ -56,7 +60,8 @@ func RegisterUserSearchRoutes(api huma.API) {
 func init() { AddRouteRegistrar(RegisterUserSearchRoutes) }
 
 func usersSearch(ctx context.Context, in *struct {
-	Q string `query:"q" doc:"Search query matched against username, name or full email."`
+	Q           string   `query:"q" doc:"Search query matched against username, name or full email."`
+	IfNoneMatch []string `header:"If-None-Match" doc:"Conditional revalidation: pass the ETag from the previous search response. A matching validator returns 304 Not Modified with no body."`
 }) (*userListBody, error) {
 	a, err := authFromCtx(ctx)
 	if err != nil {
@@ -81,7 +86,13 @@ func usersSearch(ctx context.Context, in *struct {
 		return nil, translateDomainError(err)
 	}
 
-	return &userListBody{Body: NewPaginated(users, int64(len(users)), 1, len(users))}, nil
+	page := NewPaginated(users, int64(len(users)), 1, len(users))
+	querySig := newListQuerySignature().add("q", in.Q).String()
+	etag, err := listETagHeader(in.IfNoneMatch, "users", a, querySig, membershipScopeVersion(a), page)
+	if err != nil {
+		return nil, err
+	}
+	return &userListBody{ETag: etag, Body: page}, nil
 }
 
 func projectUsersSearch(ctx context.Context, in *struct {
