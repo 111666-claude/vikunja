@@ -567,6 +567,11 @@ func createProjectWithEverything(s *xorm.Session, project *models.ProjectWithTas
 		if err != nil {
 			return
 		}
+		// The bucket relation is persisted above through the TaskBucket move;
+		// t.BucketID now only holds the source system's stale id. A later
+		// t.Update would validate it as a real move and reject the import, so
+		// drop it — no client is asking to move the task here.
+		t.BucketID = 0
 
 		log.Debugf("[creating structure] Created task %d", t.ID)
 

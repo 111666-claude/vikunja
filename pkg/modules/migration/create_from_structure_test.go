@@ -865,6 +865,72 @@ func TestInsertFromStructureCoverImage(t *testing.T) {
 	}
 }
 
+// TestInsertFromStructureBucketAndCoverImage is a regression test for imports
+// that carry both buckets and a cover image. After the bucket relation is
+// persisted through the TaskBucket move, the task still holds the source
+// system's bucket id; the subsequent cover-image Task.Update must not treat
+// that stale id as a move request (which would be rejected as a cross-view
+// move and fail the whole import).
+func TestInsertFromStructureBucketAndCoverImage(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	u := &user.User{ID: 1}
+
+	view := &models.ProjectView{
+		ID:                      501,
+		Title:                   "Board",
+		ViewKind:                models.ProjectViewKindKanban,
+		BucketConfigurationMode: models.BucketConfigurationModeManual,
+		DefaultBucketID:         101,
+	}
+	structure := []*models.ProjectWithTasksAndBuckets{{
+		Project: models.Project{
+			Title: "bucketed cover import",
+			Views: []*models.ProjectView{view},
+		},
+		Buckets: []*models.Bucket{
+			// Ids are source-system ids; the importer reassigns them.
+			{ID: 101, Title: "Incoming", ProjectViewID: 501},
+			{ID: 102, Title: "Doing", ProjectViewID: 501},
+		},
+		Tasks: []*models.TaskWithComments{{Task: models.Task{
+			Title:                  "card with a cover",
+			BucketID:               102,
+			CoverImageAttachmentID: 77,
+			Attachments: []*models.TaskAttachment{{
+				ID: 77,
+				File: &files.File{
+					Name:        "cover.png",
+					Size:        4,
+					FileContent: []byte{1, 2, 3, 4},
+				},
+			}},
+		}}},
+	}}
+
+	require.NoError(t, InsertFromStructure(structure, u))
+
+	task := structure[0].Tasks[0]
+	bucket := structure[0].Buckets[1] // id 102, reassigned on insert
+
+	db.AssertExists(t, "tasks", map[string]interface{}{
+		"id":                        task.ID,
+		"cover_image_attachment_id": task.Attachments[0].ID,
+	}, false)
+	db.AssertExists(t, "task_buckets", map[string]interface{}{
+		"task_id":         task.ID,
+		"bucket_id":       bucket.ID,
+		"project_view_id": bucket.ProjectViewID,
+	}, false)
+
+	// Exactly one mapping for the imported task in the view.
+	s := db.NewSession()
+	defer s.Close()
+	mappings := []*models.TaskBucket{}
+	require.NoError(t, s.Where("task_id = ? AND project_view_id = ?", task.ID, bucket.ProjectViewID).Find(&mappings))
+	require.Len(t, mappings, 1)
+	assert.Equal(t, bucket.ID, mappings[0].BucketID)
+}
+
 type panickingAttachmentProvider struct {
 	testFileProvider
 }

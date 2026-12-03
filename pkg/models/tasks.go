@@ -1446,7 +1446,6 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 		"hex_color",
 		"percent_done",
 		"project_id",
-		"bucket_id",
 		"repeat_mode",
 		"cover_image_attachment_id",
 	}
@@ -1463,6 +1462,9 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 			"assignees":   true,
 			"reminders":   true,
 			"is_favorite": true,
+			// bucket_id is not a tasks column: moves go through task_buckets
+			// via moveTaskBucketFromTaskUpdate.
+			"bucket_id": true,
 		}
 		cols := []string{}
 		for _, f := range fields {
@@ -1573,6 +1575,41 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 			if view.ProjectID == t.ProjectID && view.ViewKind == ProjectViewKindKanban && view.BucketConfigurationMode == BucketConfigurationModeManual {
 				views = append(views, view)
 			}
+		}
+	}
+
+	// An explicitly requested bucket move follows the same manual-view
+	// membership rules as the dedicated bucket move endpoint. Project moves
+	// rebuild every mapping above, so they never take this path.
+	movedViewID := int64(0)
+	if t.ProjectID == ot.ProjectID {
+		actualBucketID, viewID, movedTask, moveErr := moveTaskBucketFromTaskUpdate(s, a, t, t.BucketID)
+		if moveErr != nil {
+			return moveErr
+		}
+		if movedTask != nil {
+			// The move itself may flip the done state (done bucket in/out) and
+			// reschedule a repeating task. Carry the moved task's state into
+			// the outer update so the tasks row and the response stay in sync
+			// with what updateTaskBucket just persisted.
+			t.Done = movedTask.Done
+			t.DoneAt = movedTask.DoneAt
+			t.DueDate = movedTask.DueDate
+			t.StartDate = movedTask.StartDate
+			t.EndDate = movedTask.EndDate
+			t.BucketID = actualBucketID
+			movedViewID = viewID
+
+			// The move already placed the task correctly in this view; running
+			// the done fan-out over it again would recalculate its position
+			// and could undo an explicit move out of the done bucket.
+			fanoutViews := make([]*ProjectView, 0, len(views))
+			for _, view := range views {
+				if view.ID != movedViewID {
+					fanoutViews = append(fanoutViews, view)
+				}
+			}
+			views = fanoutViews
 		}
 	}
 

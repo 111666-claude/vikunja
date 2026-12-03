@@ -239,6 +239,81 @@ func updateTaskBucket(s *xorm.Session, a web.Auth, b *TaskBucket) (err error) {
 	return
 }
 
+// moveTaskBucketFromTaskUpdate applies a bucket move requested through a
+// regular task update (Task.BucketID). It reuses the same manual-view
+// membership rules as the dedicated TaskBucket move endpoint: the task must
+// already have a task_buckets mapping in the target bucket's view, so a legal
+// move only ever updates the single existing row instead of inserting a
+// second one. Cross-view moves, full buckets and tasks without write access
+// are rejected before anything is written, leaving the task and its mappings
+// untouched.
+//
+// Callers must already hold the task write lock and the project's view locks
+// (see lockViewsAndTasksForWrite). A target bucket id of 0 means "no move" —
+// old clients that do not send bucket_id keep the existing behavior.
+//
+// It returns the bucket id the task ends up in (a repeating task moved into a
+// done bucket is routed back to the default bucket) and the view whose
+// membership was changed (0 when nothing moved). Task.BucketID is not a
+// tasks-table column, so the caller echoes the returned bucket id back on the
+// task struct itself.
+func moveTaskBucketFromTaskUpdate(s *xorm.Session, a web.Auth, t *Task, targetBucketID int64) (actualBucketID, movedViewID int64, movedTask *Task, err error) {
+	if targetBucketID == 0 {
+		return 0, 0, nil, nil
+	}
+
+	bucket, err := getBucketByID(s, targetBucketID)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+
+	view, err := GetProjectViewByID(s, bucket.ProjectViewID)
+	if err != nil {
+		// A deleted view leaves orphaned buckets behind; reporting the missing
+		// view would disclose that it exists.
+		if IsErrProjectViewDoesNotExist(err) {
+			return 0, 0, nil, ErrBucketDoesNotExist{BucketID: targetBucketID}
+		}
+		return 0, 0, nil, err
+	}
+
+	// Manual-view membership, mirroring TaskBucket.CanUpdate/lockTaskInView:
+	// a task may only move within a view it is actually presented in. This
+	// fails closed for saved-filter views it does not match and for kanban
+	// views of other projects.
+	fits, err := taskFitsView(s, a, view, t.ID)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if !fits {
+		return 0, 0, nil, ErrGenericForbidden{}
+	}
+
+	// The unique index on (task_id, project_view_id) already allows one mapping
+	// per view; require that row up front so a same-view move updates it and a
+	// cross-view request cannot create a second membership for the task.
+	existing := &TaskBucket{}
+	has, err := s.Where("task_id = ? AND project_view_id = ?", t.ID, view.ID).Get(existing)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if !has {
+		return 0, 0, nil, ErrGenericForbidden{}
+	}
+
+	tb := &TaskBucket{
+		TaskID:        t.ID,
+		BucketID:      targetBucketID,
+		ProjectViewID: view.ID,
+		ProjectID:     view.ProjectID,
+	}
+	if err = updateTaskBucket(s, a, tb); err != nil {
+		return 0, 0, nil, err
+	}
+
+	return tb.BucketID, view.ID, tb.Task, nil
+}
+
 // Update is the handler to update a task bucket
 // @Summary Update a task bucket
 // @Description Updates a task in a bucket
