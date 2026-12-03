@@ -141,6 +141,7 @@ func FullInit() {
 	models.RegisterUserDeletionCron()
 	models.RegisterTaskCleanupCron()
 	models.RegisterProjectCleanupCron()
+	models.RegisterTaskContinuationCron()
 	models.RegisterOldExportCleanupCron()
 	migrationmodule.RegisterImportUploadCleanupCron()
 	models.RegisterAddTaskToFilterViewCron()

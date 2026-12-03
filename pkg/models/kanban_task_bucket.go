@@ -132,6 +132,12 @@ func updateTaskBucket(s *xorm.Session, a web.Auth, b *TaskBucket) (err error) {
 		return err
 	}
 
+	// Snapshot the stored task before the done-bucket move rewrites its done
+	// state and (for repeating tasks) dates, so the continuation ledger keys
+	// off the completed occurrence rather than the rescheduled next one.
+	continuationOldTask := *task
+	continuationCompletedToDone := false
+
 	// Check the bucket limit
 	// Only check the bucket limit if the task is being moved between buckets, allow reordering the task within a bucket
 	if b.BucketID != 0 && b.BucketID != oldTaskBucket.BucketID {
@@ -150,6 +156,7 @@ func updateTaskBucket(s *xorm.Session, a web.Auth, b *TaskBucket) (err error) {
 	if view.DoneBucketID != 0 {
 		if view.DoneBucketID == b.BucketID && !task.Done {
 			doneChanged = true
+			continuationCompletedToDone = true
 			task.Done = true
 			if task.isRepeating() {
 				oldTask := *task
@@ -223,6 +230,12 @@ func updateTaskBucket(s *xorm.Session, a web.Auth, b *TaskBucket) (err error) {
 				}
 			}
 		}
+	}
+
+	// Board drag-to-done is a completion entry point just like the task
+	// update endpoint; record the same continuation trigger.
+	if err = recordKanbanCompletionContinuation(s, a, &continuationOldTask, continuationCompletedToDone); err != nil {
+		return err
 	}
 
 	if updateBucket {

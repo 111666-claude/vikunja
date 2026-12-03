@@ -1524,6 +1524,12 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 		}
 	}
 
+	// Capture the completion transition before updateDone reschedules recurring
+	// tasks and mergo overwrites ot. The continuation ledger keys off this
+	// snapshot and must see the stored (pre-update) occurrence state.
+	continuationOldTask := ot
+	continuationCompleted := !ot.Done && t.Done
+
 	if err := validateTaskLimits(t, &ot); err != nil {
 		return err
 	}
@@ -1800,6 +1806,15 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 		return err
 	}
 	t.Updated = nt.Updated
+
+	// Record the optional completion continuation rule trigger in the same
+	// transaction as the completion. No rule configured is a no-op, so tasks
+	// without rules keep the legacy flow exactly.
+	if continuationCompleted {
+		if err := recordTaskContinuationTrigger(s, a, &continuationOldTask, continuationNow()); err != nil {
+			return err
+		}
+	}
 
 	events.DispatchOnCommit(s, &TaskUpdatedEvent{
 		Task: t,

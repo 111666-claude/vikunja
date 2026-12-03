@@ -573,6 +573,45 @@ export type ConnectionSettings = {
     };
 };
 
+export type ContinuationRuleBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the rule was created. Set by the server.
+     */
+    readonly created?: string;
+    /**
+     * The relative due time of the successor, in seconds after completion (e.g. 259200 = 3 days).
+     */
+    due_offset_seconds?: number;
+    /**
+     * The unique, numeric id of the continuation rule.
+     */
+    readonly id?: number;
+    /**
+     * The maximum permission the requesting user has on the rule's project (0=read, 1=read/write, 2=admin).
+     */
+    readonly max_permission?: number;
+    /**
+     * The id of the project both the source task and the successor belong to.
+     */
+    readonly project_id?: number;
+    /**
+     * The title of the successor task created when the source task is completed.
+     */
+    successor_title?: string;
+    /**
+     * The id of the task whose completion triggers the successor.
+     */
+    readonly task_id?: number;
+    /**
+     * When the rule was last updated. Set by the server.
+     */
+    readonly updated?: string;
+};
+
 export type CreateInviteLinkBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -1535,6 +1574,18 @@ export type PaginatedTaskComment = {
      */
     readonly $schema?: string;
     items?: Array<TaskComment> | null;
+    page?: number;
+    per_page?: number;
+    total?: number;
+    total_pages?: number;
+};
+
+export type PaginatedTaskContinuationRun = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items?: Array<TaskContinuationRun> | null;
     page?: number;
     per_page?: number;
     total?: number;
@@ -2662,6 +2713,73 @@ export type TaskCommentReadBody = {
     };
     /**
      * A timestamp when this comment was last updated. You cannot change this value.
+     */
+    readonly updated?: string;
+};
+
+export type TaskContinuationRun = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * How many times successor creation has been attempted.
+     */
+    readonly attempts?: number;
+    /**
+     * Idempotency key identifying the completion occurrence ("once" for a one-shot task, an ordinal for recurring tasks).
+     */
+    readonly completion_key?: string;
+    /**
+     * When the run was recorded.
+     */
+    readonly created?: string;
+    /**
+     * The absolute due time assigned to the successor.
+     */
+    readonly due_at?: string;
+    /**
+     * The unique, numeric id of the continuation run.
+     */
+    readonly id?: number;
+    /**
+     * The error from the most recent failed attempt.
+     */
+    readonly last_error?: string;
+    /**
+     * When the next automatic retry is due.
+     */
+    readonly next_retry_at?: string;
+    /**
+     * The project the successor belongs to.
+     */
+    readonly project_id?: number;
+    /**
+     * The id of the continuation rule.
+     */
+    readonly rule_id?: number;
+    /**
+     * The id of the completed source task.
+     */
+    readonly source_task_id?: number;
+    /**
+     * Execution state: pending, running, succeeded, failed or canceled.
+     */
+    readonly status?: string;
+    /**
+     * The id of the created successor task, or 0 until success.
+     */
+    readonly successor_task_id?: number;
+    /**
+     * When the completion was recorded.
+     */
+    readonly triggered_at?: string;
+    /**
+     * The id of the user who completed the source task.
+     */
+    readonly triggered_by_id?: number;
+    /**
+     * When the run was last updated.
      */
     readonly updated?: string;
 };
@@ -4425,6 +4543,17 @@ export type ConnectionSettingsWritable = {
     };
 };
 
+export type ContinuationRuleBodyWritable = {
+    /**
+     * The relative due time of the successor, in seconds after completion (e.g. 259200 = 3 days).
+     */
+    due_offset_seconds?: number;
+    /**
+     * The title of the successor task created when the source task is completed.
+     */
+    successor_title?: string;
+};
+
 export type CreateInviteLinkBodyWritable = {
     /**
      * Null means no expiry.
@@ -4847,6 +4976,14 @@ export type PaginatedTaskAttachmentWritable = {
 
 export type PaginatedTaskCommentWritable = {
     items?: Array<TaskCommentWritable> | null;
+    page?: number;
+    per_page?: number;
+    total?: number;
+    total_pages?: number;
+};
+
+export type PaginatedTaskContinuationRunWritable = {
+    items?: Array<unknown> | null;
     page?: number;
     per_page?: number;
     total?: number;
@@ -6673,6 +6810,36 @@ export type BackgroundsUnsplashSearchResponses = {
 };
 
 export type BackgroundsUnsplashSearchResponse = BackgroundsUnsplashSearchResponses[keyof BackgroundsUnsplashSearchResponses];
+
+export type TaskContinuationRunRetryData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the continuation run.
+         */
+        run: number;
+    };
+    query?: never;
+    url: '/continuation-runs/{run}/retry';
+};
+
+export type TaskContinuationRunRetryErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TaskContinuationRunRetryError = TaskContinuationRunRetryErrors[keyof TaskContinuationRunRetryErrors];
+
+export type TaskContinuationRunRetryResponses = {
+    /**
+     * OK
+     */
+    200: TaskContinuationRun;
+};
+
+export type TaskContinuationRunRetryResponse = TaskContinuationRunRetryResponses[keyof TaskContinuationRunRetryResponses];
 
 export type FiltersCreateData = {
     body: SavedFilterWritable;
@@ -10840,6 +11007,165 @@ export type TaskCommentsUpdateResponses = {
 };
 
 export type TaskCommentsUpdateResponse = TaskCommentsUpdateResponses[keyof TaskCommentsUpdateResponses];
+
+export type TaskContinuationRuleDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the source task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/continuation-rule';
+};
+
+export type TaskContinuationRuleDeleteErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TaskContinuationRuleDeleteError = TaskContinuationRuleDeleteErrors[keyof TaskContinuationRuleDeleteErrors];
+
+export type TaskContinuationRuleDeleteResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type TaskContinuationRuleDeleteResponse = TaskContinuationRuleDeleteResponses[keyof TaskContinuationRuleDeleteResponses];
+
+export type TaskContinuationRuleReadData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the source task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/continuation-rule';
+};
+
+export type TaskContinuationRuleReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TaskContinuationRuleReadError = TaskContinuationRuleReadErrors[keyof TaskContinuationRuleReadErrors];
+
+export type TaskContinuationRuleReadResponses = {
+    /**
+     * OK
+     */
+    200: ContinuationRuleBody;
+};
+
+export type TaskContinuationRuleReadResponse = TaskContinuationRuleReadResponses[keyof TaskContinuationRuleReadResponses];
+
+export type PatchTaskContinuationRuleReadData = {
+    body: Array<JsonPatchOp> | null;
+    path: {
+        /**
+         * The numeric id of the source task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/continuation-rule';
+};
+
+export type PatchTaskContinuationRuleReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchTaskContinuationRuleReadError = PatchTaskContinuationRuleReadErrors[keyof PatchTaskContinuationRuleReadErrors];
+
+export type PatchTaskContinuationRuleReadResponses = {
+    /**
+     * OK
+     */
+    200: ContinuationRuleBody;
+};
+
+export type PatchTaskContinuationRuleReadResponse = PatchTaskContinuationRuleReadResponses[keyof PatchTaskContinuationRuleReadResponses];
+
+export type TaskContinuationRuleUpsertData = {
+    body: ContinuationRuleBodyWritable;
+    path: {
+        /**
+         * The numeric id of the source task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/continuation-rule';
+};
+
+export type TaskContinuationRuleUpsertErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TaskContinuationRuleUpsertError = TaskContinuationRuleUpsertErrors[keyof TaskContinuationRuleUpsertErrors];
+
+export type TaskContinuationRuleUpsertResponses = {
+    /**
+     * OK
+     */
+    200: ContinuationRuleBody;
+};
+
+export type TaskContinuationRuleUpsertResponse = TaskContinuationRuleUpsertResponses[keyof TaskContinuationRuleUpsertResponses];
+
+export type TaskContinuationRunsListData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the source task.
+         */
+        task: number;
+    };
+    query?: {
+        /**
+         * 1-based page number.
+         */
+        page?: number;
+        /**
+         * Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.
+         */
+        per_page?: number;
+    };
+    url: '/tasks/{task}/continuation-runs';
+};
+
+export type TaskContinuationRunsListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TaskContinuationRunsListError = TaskContinuationRunsListErrors[keyof TaskContinuationRunsListErrors];
+
+export type TaskContinuationRunsListResponses = {
+    /**
+     * OK
+     */
+    200: PaginatedTaskContinuationRun;
+};
+
+export type TaskContinuationRunsListResponse = TaskContinuationRunsListResponses[keyof TaskContinuationRunsListResponses];
 
 export type TasksDuplicateData = {
     body?: never;

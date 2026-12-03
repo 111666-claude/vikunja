@@ -499,6 +499,11 @@
 					</dl>
 
 					<!-- Created / Updated [by] -->
+					<ContinuationRule
+						:task-id="task.id"
+						:can-write="canWrite"
+					/>
+
 					<CreatedUpdated :task="task" />
 				</aside>
 			</div>
@@ -556,6 +561,7 @@ import PrioritySelect from '@/components/tasks/partials/PrioritySelect.vue'
 import RelatedTasks from '@/components/tasks/partials/RelatedTasks.vue'
 import Reminders from '@/components/tasks/partials/Reminders.vue'
 import RepeatAfter from '@/components/tasks/partials/RepeatAfter.vue'
+import ContinuationRule from '@/components/tasks/partials/ContinuationRule.vue'
 import TaskPropertyRow from '@/components/tasks/partials/TaskPropertyRow.vue'
 import TaskSubscription from '@/components/misc/Subscription.vue'
 import Dropdown from '@/components/misc/Dropdown.vue'
