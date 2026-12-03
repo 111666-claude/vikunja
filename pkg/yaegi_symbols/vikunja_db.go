@@ -19,6 +19,7 @@ func init() {
 		"CreateParadeDBIndexes":          reflect.ValueOf(db.CreateParadeDBIndexes),
 		"CreateTestEngine":               reflect.ValueOf(db.CreateTestEngine),
 		"DatabasePathMemory":             reflect.ValueOf(constant.MakeFromLiteral("\"memory\"", token.STRING, 0)),
+		"DefaultWriteTxMaxAttempts":      reflect.ValueOf(constant.MakeFromLiteral("3", token.INT, 0)),
 		"Dump":                           reflect.ValueOf(db.Dump),
 		"Forget":                         reflect.ValueOf(db.Forget),
 		"GetDialect":                     reflect.ValueOf(db.GetDialect),
@@ -26,6 +27,7 @@ func init() {
 		"InitFixtures":                   reflect.ValueOf(db.InitFixtures),
 		"InitTestFixtures":               reflect.ValueOf(db.InitTestFixtures),
 		"IsMySQLDuplicateEntryError":     reflect.ValueOf(db.IsMySQLDuplicateEntryError),
+		"IsSQLiteLockConflict":           reflect.ValueOf(db.IsSQLiteLockConflict),
 		"IsUniqueConstraintError":        reflect.ValueOf(db.IsUniqueConstraintError),
 		"LoadAndAssertFixtures":          reflect.ValueOf(db.LoadAndAssertFixtures),
 		"LoadFixtures":                   reflect.ValueOf(db.LoadFixtures),
@@ -48,8 +50,15 @@ func init() {
 		"Type":                           reflect.ValueOf(db.Type),
 		"UnaccentAvailable":              reflect.ValueOf(db.UnaccentAvailable),
 		"WipeEverything":                 reflect.ValueOf(db.WipeEverything),
+		"WithFailedAttemptHook":          reflect.ValueOf(db.WithFailedAttemptHook),
+		"WithWriteTxBackoff":             reflect.ValueOf(db.WithWriteTxBackoff),
+		"WithWriteTxMaxAttempts":         reflect.ValueOf(db.WithWriteTxMaxAttempts),
+		"WithWriteTxSleep":               reflect.ValueOf(db.WithWriteTxSleep),
+		"WriteTx":                        reflect.ValueOf(db.WriteTx),
 
 		// type definitions
 		"DatabasePathConfig": reflect.ValueOf((*db.DatabasePathConfig)(nil)),
+		"LockConflictError":  reflect.ValueOf((*db.LockConflictError)(nil)),
+		"WriteTxOption":      reflect.ValueOf((*db.WriteTxOption)(nil)),
 	}
 }

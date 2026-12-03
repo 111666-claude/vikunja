@@ -422,7 +422,7 @@ func initSqliteEngine() (engine *xorm.Engine, err error) {
 			return nil, fmt.Errorf("could not create temp directory for ephemeral database: %w", mkErr)
 		}
 		dbPath := filepath.Join(tmpDir, "vikunja.db")
-		engine, err = xorm.NewEngine("sqlite3", dbPath+"?_busy_timeout=5000&_journal_mode=WAL")
+		engine, err = xorm.NewEngine("sqlite3", getSqliteConnectionString(dbPath))
 		if err != nil {
 			return
 		}
@@ -454,10 +454,25 @@ func initSqliteEngine() (engine *xorm.Engine, err error) {
 	}
 
 	// WAL mode allows concurrent readers alongside a single writer without
-	// blocking each other. busy_timeout makes concurrent writers wait (up to
+	// blocking each other. busy_timeout makes contending writers wait (up to
 	// 5 s) instead of failing immediately with SQLITE_BUSY.
-	engine, err = xorm.NewEngine("sqlite3", path+"?_busy_timeout=5000&_journal_mode=WAL")
+	//
+	// Neither setting covers the stale-snapshot promotion: a transaction that
+	// reads before it writes (every request does, permission checks first) pins
+	// a WAL snapshot; if another connection commits in between, promoting the
+	// read to a write fails immediately with SQLITE_BUSY_SNAPSHOT ("database is
+	// locked") and the busy handler is skipped. db.WriteTx recovers that class
+	// with a bounded, fresh-snapshot retry of the whole transaction; see
+	// retry.go. _txlock=immediate is deliberately not used: taking the write
+	// lock at BEGIN deadlocks code that holds one session open while opening
+	// another.
+	engine, err = xorm.NewEngine("sqlite3", getSqliteConnectionString(path))
 	return
+}
+
+// getSqliteConnectionString builds the SQLite DSN for a database file path.
+func getSqliteConnectionString(path string) string {
+	return path + "?_busy_timeout=5000&_journal_mode=WAL"
 }
 
 // existingUserDataDir returns the user data directory only when it is already there.
@@ -611,9 +626,8 @@ func WipeEverything() error {
 // The caller must call s.Commit() on success or s.Rollback() on error.
 // s.Close() will auto-rollback any uncommitted transaction.
 func NewSession() *xorm.Session {
-	s := x.NewSession()
-	attachSessionCache(s)
-	if err := s.Begin(); err != nil {
+	s, err := newTxSession(x)
+	if err != nil {
 		log.Fatalf("Failed to begin database transaction: %s", err)
 	}
 	return s
