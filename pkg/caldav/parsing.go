@@ -444,23 +444,15 @@ func ParseTaskFromVTODO(content string) (vTask *models.Task, props ParsedVTODOPr
 	}
 
 	for _, c := range relations {
-		var relTypeStr string
-		if _, ok := c.ICalParameters["RELTYPE"]; ok {
-			if len(c.ICalParameters["RELTYPE"]) != 1 {
-				continue
-			}
-
-			relTypeStr = c.ICalParameters["RELTYPE"][0]
-		}
-
-		var relationKind models.RelationKind
-		switch relTypeStr {
-		case "PARENT":
-			relationKind = models.RelationKindParenttask
-		case "CHILD":
-			relationKind = models.RelationKindSubtask
-		default:
-			relationKind = models.RelationKindParenttask
+		relationKind, supported := relatedToRelationKind(c.ICalParameters["RELTYPE"])
+		if !supported {
+			// An explicit RELTYPE Vikunja cannot represent (SIBLING, RFC 9253
+			// values like DEPENDS-ON/FINISHTOSTART/NEXT, X-* extensions, or a
+			// malformed multi-valued parameter) must be ignored. Mapping it to a
+			// parent relation would rewrite the client's relationship on the
+			// next export and pollute the task hierarchy.
+			log.Debugf("[CALDAV] Ignoring RELATED-TO %q with unsupported RELTYPE %q", c.Value, c.ICalParameters["RELTYPE"])
+			continue
 		}
 
 		if vTask.RelatedTasks == nil {
@@ -507,6 +499,41 @@ func ParseTaskFromVTODO(content string) (vTask *models.Task, props ParsedVTODOPr
 // caldavTimeToTimestamp couldn't read - both yield the zero time.
 func parsedDateProperty(prop ics.IANAProperty, present bool, parsed time.Time) bool {
 	return present && (prop.Value == "" || !parsed.IsZero())
+}
+
+// CalDAV RELTYPE values Vikunja can represent as its own task relation kinds.
+// A missing RELTYPE follows the de-facto convention used by clients and by
+// writeRelations' bare RELATED-TO output: the referenced task is the parent.
+const (
+	caldavRelTypeParent = "PARENT"
+	caldavRelTypeChild  = "CHILD"
+)
+
+// relatedToRelationKind maps a RELATED-TO property's RELTYPE parameter to the
+// Vikunja relation kind describing the direction from the VTODO's task to the
+// referenced UID. The boolean is false when the property must not create a
+// relation: an explicit RELTYPE Vikunja has no kind for (SIBLING, RFC 9253
+// values such as DEPENDS-ON, or X-* extensions), or a parameter carrying more
+// than one value. Parameter values are case-insensitive per RFC 5545 §3.2.
+func relatedToRelationKind(relTypeParams []string) (models.RelationKind, bool) {
+	relType := caldavRelTypeParent
+	switch len(relTypeParams) {
+	case 0:
+		// No RELTYPE parameter: default to a parent link.
+	case 1:
+		relType = strings.ToUpper(relTypeParams[0])
+	default:
+		return "", false
+	}
+
+	switch relType {
+	case caldavRelTypeParent:
+		return models.RelationKindParenttask, true
+	case caldavRelTypeChild:
+		return models.RelationKindSubtask, true
+	default:
+		return "", false
+	}
 }
 
 func parseVAlarm(vAlarm *ics.VAlarm, vTask *models.Task) *models.Task {

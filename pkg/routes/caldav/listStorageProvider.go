@@ -838,7 +838,14 @@ func (vcls *VikunjaCaldavProjectStorage) UpdateResource(rpath, content string) (
 		base.Labels = vTask.Labels
 	}
 
-	// RELATED-TO has no explicit-clear form, so relations can be added or replaced via CalDAV, never removed.
+	// A VTODO without any parseable supported RELATED-TO (no property at all,
+	// or only explicit RELTYPE values Vikunja cannot represent such as SIBLING
+	// or X-* extensions) expresses no relation set: leave the stored parent/
+	// child links untouched. CalDAV has no explicit relation-clear form, and
+	// downgrading unknown RELTYPEs to parenttask would both fabricate links and
+	// let removeStaleRelations delete valid ones. When supported relations are
+	// present, persistRelations reconciles them (adds missing, removes stale
+	// within the declared kinds) and is idempotent on repeated PUTs.
 	if len(vTask.RelatedTasks) > 0 {
 		err = persistRelations(s, vcls.user, &base, vTask.RelatedTasks)
 		if err != nil {
