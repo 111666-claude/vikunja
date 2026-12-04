@@ -84,6 +84,7 @@ func SetupTests() {
 		"project_views",
 		"task_positions",
 		"task_buckets",
+		"task_leases",
 		"sessions",
 		"webhooks",
 		"totp",

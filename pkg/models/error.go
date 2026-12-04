@@ -974,6 +974,103 @@ func (err ErrTaskIsNotInTrash) HTTPError() web.HTTPError {
 	}
 }
 
+// TaskLeaseConflictDetails is the problem+json `details` payload carried by
+// lease conflicts, so a losing claimant can wait for expires_at and retry
+// without a second round trip.
+type TaskLeaseConflictDetails struct {
+	TaskID     int64     `json:"task_id"`
+	LeasedByID int64     `json:"leased_by_id"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// ErrTaskLeaseHeld is returned by a lease claim when another user already
+// holds an unexpired lease on the task.
+type ErrTaskLeaseHeld struct {
+	TaskLeaseConflictDetails
+}
+
+// IsErrTaskLeaseHeld checks if an error is a ErrTaskLeaseHeld.
+func IsErrTaskLeaseHeld(err error) bool {
+	_, ok := err.(ErrTaskLeaseHeld)
+	return ok
+}
+
+func (err ErrTaskLeaseHeld) Error() string {
+	return fmt.Sprintf("The task is already leased until %s. [Task ID: %d, leased by: %d]",
+		err.ExpiresAt, err.TaskID, err.LeasedByID)
+}
+
+// ErrCodeTaskLeaseHeld holds the unique world-error code of this error
+const ErrCodeTaskLeaseHeld = 4043
+
+// HTTPError holds the http error description
+func (err ErrTaskLeaseHeld) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeTaskLeaseHeld,
+		Message:  "This task is already leased.",
+		Details:  err.TaskLeaseConflictDetails,
+	}
+}
+
+// ErrTaskLeaseTokenMismatch is returned when a renew or release presents a
+// token different from the one backing the active lease.
+type ErrTaskLeaseTokenMismatch struct {
+	TaskLeaseConflictDetails
+}
+
+// IsErrTaskLeaseTokenMismatch checks if an error is a ErrTaskLeaseTokenMismatch.
+func IsErrTaskLeaseTokenMismatch(err error) bool {
+	_, ok := err.(ErrTaskLeaseTokenMismatch)
+	return ok
+}
+
+func (err ErrTaskLeaseTokenMismatch) Error() string {
+	return fmt.Sprintf("The lease token does not match the active lease. [Task ID: %d]", err.TaskID)
+}
+
+// ErrCodeTaskLeaseTokenMismatch holds the unique world-error code of this error
+const ErrCodeTaskLeaseTokenMismatch = 4044
+
+// HTTPError holds the http error description
+func (err ErrTaskLeaseTokenMismatch) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeTaskLeaseTokenMismatch,
+		Message:  "The lease token does not match the active lease.",
+		Details:  err.TaskLeaseConflictDetails,
+	}
+}
+
+// ErrTaskLeaseDoesNotExist is returned when no active lease exists for a
+// task: the task was never leased, the lease was released, or it expired.
+type ErrTaskLeaseDoesNotExist struct {
+	TaskID int64
+}
+
+// IsErrTaskLeaseDoesNotExist checks if an error is a ErrTaskLeaseDoesNotExist.
+func IsErrTaskLeaseDoesNotExist(err error) bool {
+	_, ok := err.(ErrTaskLeaseDoesNotExist)
+	return ok
+}
+
+func (err ErrTaskLeaseDoesNotExist) Error() string {
+	return fmt.Sprintf("This task has no active lease. [Task ID: %d]", err.TaskID)
+}
+
+// ErrCodeTaskLeaseDoesNotExist holds the unique world-error code of this error
+const ErrCodeTaskLeaseDoesNotExist = 4045
+
+// HTTPError holds the http error description
+func (err ErrTaskLeaseDoesNotExist) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusNotFound,
+		Code:     ErrCodeTaskLeaseDoesNotExist,
+		Message:  "This task has no active lease.",
+		Details:  map[string]any{"task_id": err.TaskID},
+	}
+}
+
 // ErrBulkTasksMustBeInSameProject represents a "ErrBulkTasksMustBeInSameProject" kind of error.
 type ErrBulkTasksMustBeInSameProject struct {
 	ShouldBeID int64

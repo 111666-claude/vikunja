@@ -2658,6 +2658,59 @@ export type TaskDuplicate = {
     readonly duplicated_task?: Task;
 };
 
+export type TaskLeaseAcquireInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Requested lease duration in seconds (30–86400). Omit or send 0 for the default of 1800 seconds (30 minutes).
+     */
+    duration_seconds?: number;
+};
+
+export type TaskLeaseTokenInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Renewal duration in seconds (30–86400). Renewal only; omit or send 0 for the default.
+     */
+    duration_seconds?: number;
+    /**
+     * The opaque token returned when the lease was acquired or last renewed.
+     */
+    token?: string;
+};
+
+export type TaskLeaseView = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the lease expires; after this instant the task can be claimed again.
+     */
+    expires_at?: string;
+    /**
+     * When the lease was acquired.
+     */
+    leased?: string;
+    /**
+     * The id of the user holding the lease.
+     */
+    leased_by_id?: number;
+    /**
+     * The numeric id of the leased task.
+     */
+    task_id?: number;
+    /**
+     * Opaque lease token. Only present on the claim/renewal response of the lease holder; never returned by a lease read.
+     */
+    token?: string;
+};
+
 export type TaskPosition = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5265,6 +5318,47 @@ export type TaskCommentReadBodyWritable = {
 
 export type TaskDuplicateWritable = {
     [key: string]: never;
+};
+
+export type TaskLeaseAcquireInputBodyWritable = {
+    /**
+     * Requested lease duration in seconds (30–86400). Omit or send 0 for the default of 1800 seconds (30 minutes).
+     */
+    duration_seconds?: number;
+};
+
+export type TaskLeaseTokenInputBodyWritable = {
+    /**
+     * Renewal duration in seconds (30–86400). Renewal only; omit or send 0 for the default.
+     */
+    duration_seconds?: number;
+    /**
+     * The opaque token returned when the lease was acquired or last renewed.
+     */
+    token?: string;
+};
+
+export type TaskLeaseViewWritable = {
+    /**
+     * When the lease expires; after this instant the task can be claimed again.
+     */
+    expires_at?: string;
+    /**
+     * When the lease was acquired.
+     */
+    leased?: string;
+    /**
+     * The id of the user holding the lease.
+     */
+    leased_by_id?: number;
+    /**
+     * The numeric id of the leased task.
+     */
+    task_id?: number;
+    /**
+     * Opaque lease token. Only present on the claim/renewal response of the lease holder; never returned by a lease read.
+     */
+    token?: string;
 };
 
 export type TaskPositionWritable = {
@@ -10964,6 +11058,126 @@ export type TaskLabelsDeleteResponses = {
 };
 
 export type TaskLabelsDeleteResponse = TaskLabelsDeleteResponses[keyof TaskLabelsDeleteResponses];
+
+export type TasksLeaseReadData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the leased task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/lease';
+};
+
+export type TasksLeaseReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TasksLeaseReadError = TasksLeaseReadErrors[keyof TasksLeaseReadErrors];
+
+export type TasksLeaseReadResponses = {
+    /**
+     * OK
+     */
+    200: TaskLeaseView;
+};
+
+export type TasksLeaseReadResponse = TasksLeaseReadResponses[keyof TasksLeaseReadResponses];
+
+export type TasksLeaseAcquireData = {
+    body: TaskLeaseAcquireInputBodyWritable;
+    path: {
+        /**
+         * The numeric id of the task to lease.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/lease';
+};
+
+export type TasksLeaseAcquireErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TasksLeaseAcquireError = TasksLeaseAcquireErrors[keyof TasksLeaseAcquireErrors];
+
+export type TasksLeaseAcquireResponses = {
+    /**
+     * Created
+     */
+    201: TaskLeaseView;
+};
+
+export type TasksLeaseAcquireResponse = TasksLeaseAcquireResponses[keyof TasksLeaseAcquireResponses];
+
+export type TasksLeaseReleaseData = {
+    body: TaskLeaseTokenInputBodyWritable;
+    path: {
+        /**
+         * The numeric id of the leased task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/lease/release';
+};
+
+export type TasksLeaseReleaseErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TasksLeaseReleaseError = TasksLeaseReleaseErrors[keyof TasksLeaseReleaseErrors];
+
+export type TasksLeaseReleaseResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type TasksLeaseReleaseResponse = TasksLeaseReleaseResponses[keyof TasksLeaseReleaseResponses];
+
+export type TasksLeaseRenewData = {
+    body: TaskLeaseTokenInputBodyWritable;
+    path: {
+        /**
+         * The numeric id of the leased task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/lease/renew';
+};
+
+export type TasksLeaseRenewErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TasksLeaseRenewError = TasksLeaseRenewErrors[keyof TasksLeaseRenewErrors];
+
+export type TasksLeaseRenewResponses = {
+    /**
+     * OK
+     */
+    200: TaskLeaseView;
+};
+
+export type TasksLeaseRenewResponse = TasksLeaseRenewResponses[keyof TasksLeaseRenewResponses];
 
 export type TasksDeletePermanentlyData = {
     body?: never;

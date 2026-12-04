@@ -137,6 +137,21 @@ func IsMySQLDuplicateEntryError(err error, constraintName string) bool {
 		strings.Contains(errStr, strings.ToLower(constraintName))
 }
 
+// IsSQLiteLockError reports whether err is one of SQLite's write-contention
+// failures. The in-memory shared-cache test engine raises "database table is
+// locked" (SQLITE_LOCKED), which _busy_timeout does not retry; the WAL file
+// engine production uses instead surfaces "database is locked" (SQLITE_BUSY)
+// and lets busy_timeout handle it. Callers that deliberately drive concurrent
+// writes against the test engine can use this to retry just those errors.
+func IsSQLiteLockError(err error) bool {
+	if err == nil || Type() != schemas.SQLITE {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database table is locked") ||
+		strings.Contains(msg, "database is locked")
+}
+
 // IsUniqueConstraintError checks if the given error is a unique constraint violation
 // for the specified constraint across all supported database types.
 func IsUniqueConstraintError(err error, constraintName string) bool {
