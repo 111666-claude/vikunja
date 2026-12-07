@@ -5073,7 +5073,7 @@ const docTemplate = `{
                         "JWTKeyAuth": []
                     }
                 ],
-                "description": "Updates multiple tasks atomically. All provided tasks must be writable by the user.",
+                "description": "Updates multiple tasks atomically. All provided tasks must be writable by the user. When shift_dates_by_days is non-zero, each task's own start/end/due dates are moved by that many calendar days with their local time preserved; the shift is planned for every task before any write, so a permission or date error rejects and rolls back the whole batch.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9569,6 +9569,12 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "shift_dates_by_days": {
+                    "description": "ShiftDatesByDays optionally shifts each task's own start_date, end_date\nand due_date by this many calendar days relative to its current values.\nEvery non-empty date keeps its wall-clock time and timezone across the\nshift (calendar-day arithmetic, so DST transitions do not move the local\ntime); date fields that are unset stay null. A positive value moves\ndates forward, a negative one backward. When set, the three date columns\nare written for every task and the batch is rejected before any write if\nthe shift is out of range or any task is not writable.",
+                    "type": "integer",
+                    "maximum": 36500,
+                    "minimum": -36500
                 },
                 "task_ids": {
                     "type": "array",

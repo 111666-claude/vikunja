@@ -37,7 +37,7 @@ func RegisterBulkTaskRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "tasks-bulk-update",
 		Summary:     "Bulk update tasks",
-		Description: "Applies the fields named in `fields` from `values` to every task in `task_ids`. The user needs write access to every project the involved tasks belong to; if write is missing on even one, the whole request is rejected and nothing is changed. Returns the updated tasks.",
+		Description: "Applies the fields named in `fields` from `values` to every task in `task_ids`. The user needs write access to every project the involved tasks belong to; if write is missing on even one, the whole request is rejected and nothing is changed. When `shift_dates_by_days` is set to a non-zero number of calendar days, each task's own `start_date`, `end_date` and `due_date` are moved by that amount with their local wall-clock time and timezone preserved (DST-safe); unset date fields stay null. The shift is planned for every task before any write, so an invalid shift or a permission failure rejects the whole batch. Returns the updated tasks.",
 		Method:      http.MethodPut,
 		Path:        "/tasks/bulk",
 		Tags:        tags,

@@ -25,9 +25,18 @@ import (
 // BulkTask represents a bulk task update payload.
 type BulkTask struct {
 	TaskIDs []int64  `json:"task_ids" doc:"The ids of the tasks to update. The user needs write access to every project these tasks belong to, or the whole request is rejected."`
-	Fields  []string `json:"fields" doc:"The names of the task fields to apply from values; only these fields are written, the rest of each task is left untouched. Besides the task columns, assignees, reminders and is_favorite may be named. At least one field is required."`
-	Values  *Task    `json:"values" doc:"The task carrying the values to set. Only the fields named in fields are read from it and applied to every task."`
-	Tasks   []*Task  `json:"tasks,omitempty" readOnly:"true" doc:"The updated tasks, returned in the response."`
+	Fields  []string `json:"fields" doc:"The names of the task fields to apply from values; only these fields are written, the rest of each task is left untouched. Besides the task columns, assignees, reminders and is_favorite may be named. At least one field is required unless shift_dates_by_days is set."`
+	Values  *Task    `json:"values" doc:"The task carrying the values to set. Only the fields named in fields are read from it and applied to every task. Ignored for the start_date, end_date and due_date columns when shift_dates_by_days is set, because those are derived per task from its own stored dates."`
+	// ShiftDatesByDays optionally shifts each task's own start_date, end_date
+	// and due_date by this many calendar days relative to its current values.
+	// Every non-empty date keeps its wall-clock time and timezone across the
+	// shift (calendar-day arithmetic, so DST transitions do not move the local
+	// time); date fields that are unset stay null. A positive value moves
+	// dates forward, a negative one backward. When set, the three date columns
+	// are written for every task and the batch is rejected before any write if
+	// the shift is out of range or any task is not writable.
+	ShiftDatesByDays int     `json:"shift_dates_by_days,omitempty" minimum:"-36500" maximum:"36500" doc:"Shift every task's existing start_date, end_date and due_date by this many calendar days, preserving each date's local time across timezones and DST. Unset date fields stay null. 0 (the default) disables the relative shift."`
+	Tasks            []*Task `json:"tasks,omitempty" readOnly:"true" doc:"The updated tasks, returned in the response."`
 
 	web.CRUDable    `xorm:"-" json:"-"`
 	web.Permissions `xorm:"-" json:"-"`
@@ -36,8 +45,12 @@ type BulkTask struct {
 // CanUpdate checks if the user can update all provided tasks.
 func (bt *BulkTask) CanUpdate(s *xorm.Session, a web.Auth) (bool, error) {
 	// Without fields, updateSingleTask would replace every task wholesale with values.
-	if len(bt.Fields) == 0 {
+	// A relative date shift is itself a complete per-task update, so it may stand alone.
+	if len(bt.Fields) == 0 && bt.ShiftDatesByDays == 0 {
 		return false, ErrBulkTaskFieldsRequired{}
+	}
+	if err := validateBulkDateShiftDays(bt.ShiftDatesByDays); err != nil {
+		return false, err
 	}
 
 	tasks, err := GetTasksSimpleByIDs(s, bt.TaskIDs)
@@ -74,7 +87,7 @@ func (bt *BulkTask) CanUpdate(s *xorm.Session, a web.Auth) (bool, error) {
 
 // Update updates multiple tasks at once.
 // @Summary Update multiple tasks
-// @Description Updates multiple tasks atomically. All provided tasks must be writable by the user.
+// @Description Updates multiple tasks atomically. All provided tasks must be writable by the user. When shift_dates_by_days is non-zero, each task's own start/end/due dates are moved by that many calendar days with their local time preserved; the shift is planned for every task before any write, so a permission or date error rejects and rolls back the whole batch.
 // @tags task
 // @Accept json
 // @Produce json
@@ -89,7 +102,7 @@ func (bt *BulkTask) Update(s *xorm.Session, a web.Auth) (err error) {
 	if bt.Values == nil {
 		bt.Values = &Task{}
 	}
-	tasks, err := updateTasks(s, a, bt.Values, bt.TaskIDs, bt.Fields)
+	tasks, err := updateTasksWithDateShift(s, a, bt.Values, bt.TaskIDs, bt.Fields, bt.ShiftDatesByDays)
 	if err != nil {
 		return err
 	}

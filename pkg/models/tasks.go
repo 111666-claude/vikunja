@@ -1812,6 +1812,23 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 // updateTasks updates multiple tasks with the same payload.
 // If fields is nil, it updates the default set of columns.
 func updateTasks(s *xorm.Session, a web.Auth, t *Task, ids []int64, fields []string) (tasks []*Task, err error) {
+	return updateTasksWithDateShift(s, a, t, ids, fields, 0)
+}
+
+// bulkDateFields are the task date columns a relative shift writes. They are
+// appended to the caller's field list so updateSingleTaskInViews validates and
+// persists them instead of restoring the stored (unshifted) dates.
+var bulkDateFields = []string{"due_date", "start_date", "end_date"}
+
+// updateTasksWithDateShift updates multiple tasks with the same payload,
+// optionally moving each task's own dates by shiftDays calendar days.
+//
+// The shift is planned from the locked stored tasks for every id before the
+// update loop runs, so an out-of-range or unrepresentable shift fails the
+// whole batch before any write. Permission failures already surface while
+// locking the tasks for write. All statements share the caller's session and
+// its transaction, so the handler's rollback undoes any partial work.
+func updateTasksWithDateShift(s *xorm.Session, a web.Auth, t *Task, ids []int64, fields []string, shiftDays int) (tasks []*Task, err error) {
 	seen := make(map[int64]struct{}, len(ids))
 	uniqueIDs := make([]int64, 0, len(ids))
 	for _, id := range ids {
@@ -1828,15 +1845,55 @@ func updateTasks(s *xorm.Session, a web.Auth, t *Task, ids []int64, fields []str
 		return nil, err
 	}
 
+	var shifts map[int64]bulkDateShiftPlan
+	effectiveFields := fields
+	if shiftDays != 0 {
+		shifts, err = planBulkDateShifts(existing, ids, shiftDays)
+		if err != nil {
+			return []*Task{}, err
+		}
+		effectiveFields = appendUniqueFields(fields, bulkDateFields...)
+	}
+
 	for _, id := range ids {
 		nt := clone.Clone(t)
 		nt.ID = id
-		if err := nt.updateSingleTaskInViews(s, a, fields, existing[id], views); err != nil {
+		if shifts != nil {
+			plan := shifts[id]
+			// Derive the per-task dates from the locked original rows; the
+			// shared Values payload must not override them for these columns.
+			nt.DueDate = plan.DueDate
+			nt.StartDate = plan.StartDate
+			nt.EndDate = plan.EndDate
+		}
+		if err := nt.updateSingleTaskInViews(s, a, effectiveFields, existing[id], views); err != nil {
 			return []*Task{}, err
 		}
 		tasks = append(tasks, nt)
 	}
 	return tasks, nil
+}
+
+// appendUniqueFields returns fields with each extra added once, preserving the
+// original order and the order of any newly appended names.
+func appendUniqueFields(fields []string, extra ...string) []string {
+	seen := make(map[string]bool, len(fields)+len(extra))
+	out := make([]string, 0, len(fields)+len(extra))
+	for _, f := range fields {
+		if seen[f] {
+			continue
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	for _, f := range extra {
+		if seen[f] {
+			continue
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	return out
 }
 
 func (t *Task) moveTaskToDoneBuckets(s *xorm.Session, a web.Auth, views []*ProjectView) error {
