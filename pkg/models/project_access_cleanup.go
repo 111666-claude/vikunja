@@ -69,6 +69,10 @@ func cleanupAfterProjectAccessLossForUsers(s *xorm.Session, userIDs []int64, pro
 		}
 	}
 
+	// lostLive collects the still-existing projects at least one user actually
+	// lost access to (deleted projects have no cursors left worth invalidating).
+	lostLive := map[int64]struct{}{}
+
 	for _, userID := range userIDs {
 		permissions, err := checkReadPermissionsForProjects(s, &user.User{ID: userID}, liveIDs)
 		if err != nil {
@@ -96,9 +100,22 @@ func cleanupAfterProjectAccessLossForUsers(s *xorm.Session, userIDs []int64, pro
 		if err := deleteUserDataInProjects(s, userID, lost); err != nil {
 			return err
 		}
+
+		for _, id := range lost {
+			if _, has := existing[id]; has {
+				lostLive[id] = struct{}{}
+			}
+		}
 	}
 
-	return nil
+	// Invalidate the sync cursors of every project someone actually lost
+	// access to, so a client whose grant was revoked (and maybe re-granted
+	// later) cannot resume from a cursor issued before the revocation.
+	lostIDs := make([]int64, 0, len(lostLive))
+	for id := range lostLive {
+		lostIDs = append(lostIDs, id)
+	}
+	return bumpProjectSyncAccessEpoch(s, lostIDs)
 }
 
 // Keep in sync with ProjectAccessCleanupList.vue.

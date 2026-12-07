@@ -320,7 +320,9 @@ func (share *LinkSharing) Delete(s *xorm.Session, _ web.Auth) (err error) {
 	if deleted == 0 {
 		return ErrProjectShareDoesNotExist{ID: share.ID}
 	}
-	return nil
+	// Clients which synced through this share must not resume from a cursor
+	// issued while the share existed.
+	return bumpProjectSyncAccessEpoch(s, []int64{share.ProjectID})
 }
 
 // GetLinkShareByHash returns a link share by hash

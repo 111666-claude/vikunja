@@ -3373,3 +3373,86 @@ func (err ErrUserDataExportDoesNotExist) HTTPError() web.HTTPError {
 		Message:  "No user data export found.",
 	}
 }
+
+// ================
+// Task sync errors
+// ================
+
+// ErrTaskSyncCursorInvalid represents an error where a sync cursor cannot be
+// parsed, fails signature verification, or was issued for a different project.
+type ErrTaskSyncCursorInvalid struct{}
+
+// IsErrTaskSyncCursorInvalid checks if an error is ErrTaskSyncCursorInvalid.
+func IsErrTaskSyncCursorInvalid(err error) bool {
+	_, ok := err.(ErrTaskSyncCursorInvalid)
+	return ok
+}
+
+func (err ErrTaskSyncCursorInvalid) Error() string {
+	return "The sync cursor is invalid"
+}
+
+// ErrCodeTaskSyncCursorInvalid holds the unique world-error code of this error
+const ErrCodeTaskSyncCursorInvalid = 19002
+
+// HTTPError holds the http error description
+func (err ErrTaskSyncCursorInvalid) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusBadRequest,
+		Code:     ErrCodeTaskSyncCursorInvalid,
+		Message:  "The sync cursor is invalid. Fetch a fresh cursor from the project's sync endpoint.",
+	}
+}
+
+// ErrTaskSyncCursorExpired represents an error where the log entries behind a
+// sync cursor have been pruned, so the client must rebuild its local copy.
+type ErrTaskSyncCursorExpired struct{}
+
+// IsErrTaskSyncCursorExpired checks if an error is ErrTaskSyncCursorExpired.
+func IsErrTaskSyncCursorExpired(err error) bool {
+	_, ok := err.(ErrTaskSyncCursorExpired)
+	return ok
+}
+
+func (err ErrTaskSyncCursorExpired) Error() string {
+	return "The sync cursor has expired"
+}
+
+// ErrCodeTaskSyncCursorExpired holds the unique world-error code of this error
+const ErrCodeTaskSyncCursorExpired = 19003
+
+// HTTPError holds the http error description
+func (err ErrTaskSyncCursorExpired) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusGone,
+		Code:     ErrCodeTaskSyncCursorExpired,
+		Message:  "The sync cursor has expired. A full re-fetch of the project's tasks is required.",
+	}
+}
+
+// ErrTaskSyncCursorInvalidated represents an error where permissions on the
+// project changed after a sync cursor was issued, so the client must rebuild
+// its local copy.
+type ErrTaskSyncCursorInvalidated struct{}
+
+// IsErrTaskSyncCursorInvalidated checks if an error is ErrTaskSyncCursorInvalidated.
+func IsErrTaskSyncCursorInvalidated(err error) bool {
+	_, ok := err.(ErrTaskSyncCursorInvalidated)
+	return ok
+}
+
+func (err ErrTaskSyncCursorInvalidated) Error() string {
+	return "The sync cursor was invalidated by a permission change"
+}
+
+// ErrCodeTaskSyncCursorInvalidated holds the unique world-error code of this error
+const ErrCodeTaskSyncCursorInvalidated = 19004
+
+// HTTPError holds the http error description
+func (err ErrTaskSyncCursorInvalidated) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusGone,
+		Code:     ErrCodeTaskSyncCursorInvalidated,
+		Message:  "Permissions on this project changed since the cursor was issued. A full re-fetch of the project's tasks is required.",
+	}
+}

@@ -160,7 +160,12 @@ func (t *Task) Restore(s *xorm.Session, a web.Auth) error {
 		Doer: doerFromAuth(s, a),
 	})
 
-	return updateProjectLastUpdated(s, &Project{ID: t.ProjectID})
+	if err := updateProjectLastUpdated(s, &Project{ID: t.ProjectID}); err != nil {
+		return err
+	}
+
+	// A restored task reappears for sync clients like a newly created one.
+	return recordTaskSyncChange(s, t.ProjectID, t.ID, TaskSyncChangeCreated)
 }
 
 // DeletePermanently purges a trashed task.

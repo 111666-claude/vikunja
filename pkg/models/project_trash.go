@@ -228,6 +228,16 @@ func hardDeleteProjectTree(s *xorm.Session, p *Project, doer *user.User, ancesto
 		return
 	}
 
+	_, err = s.Where("project_id = ?", p.ID).Delete(&TaskSyncEvent{})
+	if err != nil {
+		return
+	}
+
+	_, err = s.ID(p.ID).Delete(&ProjectSyncState{})
+	if err != nil {
+		return
+	}
+
 	_, err = s.ID(p.ID).Unscoped().Delete(&Project{})
 	if err != nil {
 		return

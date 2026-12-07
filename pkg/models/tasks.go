@@ -1263,6 +1263,15 @@ func createTasksInViews(s *xorm.Session, projectID int64, tasks []*Task, a web.A
 	})
 
 	err = updateProjectLastUpdated(s, &Project{ID: projectID})
+	if err != nil {
+		return
+	}
+
+	for _, t := range tasks {
+		if err = recordTaskSyncChange(s, projectID, t.ID, TaskSyncChangeCreated); err != nil {
+			return
+		}
+	}
 	return
 }
 
@@ -1419,6 +1428,10 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) er
 
 //nolint:gocyclo
 func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []string, ot Task, lockedViews []*ProjectView) (err error) {
+
+	// The project the task lived in before this update; needed below to log a
+	// move as leave + enter in the sync log.
+	movedFromProjectID := ot.ProjectID
 
 	if t.ProjectID == 0 {
 		t.ProjectID = ot.ProjectID
@@ -1806,7 +1819,19 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 		Doer: doerFromAuth(s, a),
 	})
 
-	return updateProjectLastUpdated(s, &Project{ID: t.ProjectID})
+	if err := updateProjectLastUpdated(s, &Project{ID: t.ProjectID}); err != nil {
+		return err
+	}
+
+	// A move between projects is a tombstone in the old project and a create
+	// in the new one — clients syncing either project converge that way.
+	if movedFromProjectID != t.ProjectID {
+		if err := recordTaskSyncChange(s, movedFromProjectID, t.ID, TaskSyncChangeDeleted); err != nil {
+			return err
+		}
+		return recordTaskSyncChange(s, t.ProjectID, t.ID, TaskSyncChangeCreated)
+	}
+	return recordTaskSyncChange(s, t.ProjectID, t.ID, TaskSyncChangeUpdated)
 }
 
 // updateTasks updates multiple tasks with the same payload.
@@ -2322,7 +2347,11 @@ func (t *Task) Delete(s *xorm.Session, a web.Auth) (err error) {
 
 	// fullTask, not t: the receiver only has the id from the route param
 	err = updateProjectLastUpdated(s, &Project{ID: fullTask.ProjectID})
-	return
+	if err != nil {
+		return
+	}
+
+	return recordTaskSyncChange(s, fullTask.ProjectID, t.ID, TaskSyncChangeDeleted)
 }
 
 // hardDeleteTask permanently removes a task and all its related entities.
