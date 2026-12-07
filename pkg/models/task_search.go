@@ -453,6 +453,11 @@ func (d *dbTaskSearcher) fetchAccessibleSubtasks(rootIDs []int64) ([]*Task, erro
 		return nil, err
 	}
 
+	visibility, err := delayedTaskVisibilityCond(d.s, d.a, "tasks.start_date", "tasks.project_id")
+	if err != nil {
+		return nil, err
+	}
+
 	seen := make(map[int64]bool, len(rootIDs))
 	for _, id := range rootIDs {
 		seen[id] = true
@@ -473,6 +478,7 @@ func (d *dbTaskSearcher) fetchAccessibleSubtasks(rootIDs []int64) ([]*Task, erro
 			found := []*Task{}
 			if err := d.s.Where(builder.In("tasks.id", childIDs)).
 				And(accessible).
+				And(visibility).
 				And(taskNotDeletedCond("tasks")).
 				Find(&found); err != nil {
 				return nil, err
@@ -646,7 +652,13 @@ func (d *dbTaskSearcher) Search(opts *taskSearchOptions) (tasks []*Task, totalCo
 	}
 
 	limit, start := getLimitFromPageIndex(opts.page, opts.perPage)
-	cond := builder.And(builder.Or(projectIDCond, favoritesCond), where, filterCond)
+
+	visibilityCond, err := delayedTaskVisibilityCond(d.s, d.a, "tasks.start_date", "tasks.project_id")
+	if err != nil {
+		return nil, 0, err
+	}
+
+	cond := builder.And(builder.Or(projectIDCond, favoritesCond), where, filterCond, visibilityCond)
 
 	// When the favorites arm is still part of the query (Favorites view, or
 	// out-of-scope favorites exist), its shape is unsupported — stay unranked.

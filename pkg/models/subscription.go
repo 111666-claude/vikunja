@@ -319,7 +319,7 @@ func GetSubscriptionsForDeletedTask(s *xorm.Session, task *Task) (subscriptions 
 		return nil, err
 	}
 
-	filtered, err := filterSubscriptionsByProjectPermission(s, subs, map[int64]int64{task.ID: task.ProjectID})
+	filtered, err := filterSubscriptionsByProjectPermission(s, subs, map[int64]int64{task.ID: task.ProjectID}, nil)
 	if err != nil {
 		if IsErrProjectDoesNotExist(err) {
 			return nil, nil
@@ -565,9 +565,11 @@ ORDER BY t.id, sh.user_id`, args...).
 	return filterSubscriptionsByReadPermission(s, entityType, subscriptions)
 }
 
-type subscribedEntityProject struct {
-	ID        int64
-	ProjectID int64
+type subscribedTaskVisibility struct {
+	ID                      int64
+	ProjectID               int64
+	StartDate               time.Time `xorm:"start_date"`
+	HideTasksUntilStartDate bool      `xorm:"hide_tasks_until_start_date"`
 }
 
 // Subscription rows outlive access, so subscribers who lost read access to the entity's project are
@@ -583,31 +585,41 @@ func filterSubscriptionsByReadPermission(s *xorm.Session, entityType Subscriptio
 	}
 
 	projectIDForEntity := make(map[int64]int64, len(subscriptions))
+	// Tasks hidden by their project's delayed visibility rule must not notify
+	// non-admin subscribers before their start date.
+	requireAdminForEntity := map[int64]bool{}
 	switch entityType {
 	case SubscriptionEntityProject:
 		for _, entityID := range entityIDs {
 			projectIDForEntity[entityID] = entityID
 		}
 	case SubscriptionEntityTask:
-		tasks := []*subscribedEntityProject{}
+		tasks := []*subscribedTaskVisibility{}
 		err := s.Table("tasks").
-			In("id", entityIDs).
-			Cols("id", "project_id").
+			Select("tasks.id, tasks.project_id, tasks.start_date, projects.hide_tasks_until_start_date").
+			Join("INNER", "projects", "projects.id = tasks.project_id").
+			In("tasks.id", entityIDs).
 			Find(&tasks)
 		if err != nil {
 			return nil, err
 		}
 		for _, t := range tasks {
 			projectIDForEntity[t.ID] = t.ProjectID
+			if t.HideTasksUntilStartDate && !t.StartDate.IsZero() && t.StartDate.After(nowFunc()) {
+				requireAdminForEntity[t.ID] = true
+			}
 		}
 	}
 
-	return filterSubscriptionsByProjectPermission(s, subscriptions, projectIDForEntity)
+	return filterSubscriptionsByProjectPermission(s, subscriptions, projectIDForEntity, requireAdminForEntity)
 }
 
 // filterSubscriptionsByProjectPermission drops subscribers who can no longer read
-// the project each entity belongs to.
-func filterSubscriptionsByProjectPermission(s *xorm.Session, subscriptions map[int64][]*SubscriptionWithUser, projectIDForEntity map[int64]int64) (map[int64][]*SubscriptionWithUser, error) {
+// the project each entity belongs to. Entities flagged in requireAdminForEntity
+// (currently: tasks hidden by the delayed visibility rule) additionally require
+// admin permission on the project — the owner resolves to admin through the
+// grant hierarchy, so creators and admins keep getting notified.
+func filterSubscriptionsByProjectPermission(s *xorm.Session, subscriptions map[int64][]*SubscriptionWithUser, projectIDForEntity map[int64]int64, requireAdminForEntity map[int64]bool) (map[int64][]*SubscriptionWithUser, error) {
 	subscribers := make(map[int64]*user.User)
 	projectIDs := make([]int64, 0, len(projectIDForEntity))
 	seenProjectID := make(map[int64]bool, len(projectIDForEntity))
@@ -655,6 +667,10 @@ func filterSubscriptionsByProjectPermission(s *xorm.Session, subscriptions map[i
 
 			permission, has := readable[sub.User.ID][projectID]
 			if !has || !permission.canRead {
+				continue
+			}
+
+			if requireAdminForEntity[entityID] && permission.maxPermission != int(PermissionAdmin) {
 				continue
 			}
 

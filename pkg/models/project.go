@@ -59,6 +59,9 @@ type Project struct {
 	// Whether a project is archived.
 	IsArchived bool `xorm:"not null default false" json:"is_archived" query:"is_archived" doc:"Whether the project is archived. Archived projects are read-only."`
 
+	// Whether tasks in this project stay hidden from non-admin members until their start date.
+	HideTasksUntilStartDate bool `xorm:"not null default false" json:"hide_tasks_until_start_date" doc:"Whether tasks in this project are hidden from members without admin permission until their start date has passed. The project owner and admins always see all tasks. Tasks without a start date are always visible. Defaults to false, keeping every task visible."`
+
 	// The id of the file this project has set as background
 	BackgroundFileID int64 `xorm:"null index" json:"-"`
 	// Holds extra information about the background set since some background providers require attribution or similar. If not null, the background can be accessed at /projects/{projectID}/background
@@ -1337,6 +1340,7 @@ func UpdateProject(s *xorm.Session, project *Project, auth web.Auth, updateProje
 		"identifier",
 		"hex_color",
 		"position",
+		"hide_tasks_until_start_date",
 	}
 	// Only touch parent_project_id when it was actually sent, otherwise a
 	// partial update (nil) would silently detach the project to the top level.
