@@ -140,6 +140,11 @@ func (sf *SavedFilter) Create(s *xorm.Session, auth web.Auth) (err error) {
 		return
 	}
 
+	// The first version is the baseline every future condition edit forks from.
+	if _, err = CreateSavedFilterVersion(s, sf, sf.OwnerID); err != nil {
+		return err
+	}
+
 	err = CreateDefaultViewsForProject(s, &Project{ID: getProjectIDFromSavedFilterID(sf.ID)}, auth, true, false)
 	return err
 }
@@ -226,6 +231,21 @@ func (sf *SavedFilter) Update(s *xorm.Session, _ web.Auth) error {
 		return err
 	}
 
+	// Editing the membership-defining conditions opens a new version and
+	// recomputes every subscriber's baseline against the new result set, so
+	// tasks already matching the new conditions are baseline members and do not
+	// flood notifications. Title, description, favorite and sort-only edits
+	// keep the current version and its edge state.
+	if filterDefinitionSignature(origFilter.Filters) != filterDefinitionSignature(sf.Filters) {
+		version, versionErr := CreateSavedFilterVersion(s, sf, sf.OwnerID)
+		if versionErr != nil {
+			return versionErr
+		}
+		if err := RebaselineSavedFilterSubscriptionsForVersion(s, sf, version); err != nil {
+			return err
+		}
+	}
+
 	// Add all tasks which are not already in a bucket to the default bucket
 	kanbanFilterViews := []*ProjectView{}
 	err = s.Where(
@@ -290,7 +310,11 @@ func (sf *SavedFilter) Delete(s *xorm.Session, _ web.Auth) error {
 	_, err := s.
 		Where("id = ?", sf.ID).
 		Delete(&SavedFilter{})
-	return err
+	if err != nil {
+		return err
+	}
+
+	return DeleteSavedFilterHitData(s, sf.ID)
 }
 
 // dropFiltersWithInactiveOwners removes filters owned by a disabled, locked or deleted

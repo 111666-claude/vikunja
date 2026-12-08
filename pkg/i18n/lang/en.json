@@ -121,6 +121,10 @@
                 "overdue": "overdue %[1]s"
             }
         },
+        "filter_hit": {
+            "subject": "\"%[1]s\" (%[2]s) entered the saved filter \"%[3]s\"",
+            "message": "The task \"%[1]s\" (%[2]s) newly matches your saved filter \"%[3]s\"."
+        },
         "project": {
             "created": "%[1]s created the project \"%[2]s\""
         },

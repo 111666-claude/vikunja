@@ -144,6 +144,7 @@ func FullInit() {
 	models.RegisterOldExportCleanupCron()
 	migrationmodule.RegisterImportUploadCleanupCron()
 	models.RegisterAddTaskToFilterViewCron()
+	models.RegisterSavedFilterHitReconcileCron()
 	user.RegisterTokenCleanupCron()
 	models.RegisterSessionCleanupCron()
 	user.RegisterDeletionNotificationCron()

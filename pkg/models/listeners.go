@@ -61,6 +61,11 @@ func RegisterListeners() {
 	events.RegisterListener((&TaskUpdatedEvent{}).Name(), &UpdateTaskInSavedFilterViews{})
 	// Same payload shape as TaskUpdatedEvent
 	events.RegisterListener((&TaskRestoredEvent{}).Name(), &UpdateTaskInSavedFilterViews{})
+	// Filter-level hit notifications: one edge transition per subscriber/version/task.
+	hitListener := &SavedFilterHitListener{}
+	events.RegisterListener((&TaskCreatedEvent{}).Name(), hitListener)
+	events.RegisterListener((&TaskUpdatedEvent{}).Name(), hitListener)
+	events.RegisterListener((&TaskRestoredEvent{}).Name(), hitListener)
 	events.RegisterListener((&TaskCommentCreatedEvent{}).Name(), &MarkTaskUnreadOnComment{})
 	events.RegisterListener((&user.AccountLockedEvent{}).Name(), &RevokeSessionsOnAccountLock{})
 	if config.WebhooksEnabled.GetBool() {

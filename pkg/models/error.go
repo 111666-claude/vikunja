@@ -2463,6 +2463,34 @@ func (err ErrSavedFilterNotAvailableForLinkShare) HTTPError() web.HTTPError {
 	}
 }
 
+// ErrSavedFilterSubscriptionNotFound represents a missing filter-hit subscription.
+type ErrSavedFilterSubscriptionNotFound struct {
+	FilterID int64
+	UserID   int64
+}
+
+// IsErrSavedFilterSubscriptionNotFound checks if an error is ErrSavedFilterSubscriptionNotFound.
+func IsErrSavedFilterSubscriptionNotFound(err error) bool {
+	_, ok := err.(ErrSavedFilterSubscriptionNotFound)
+	return ok
+}
+
+func (err ErrSavedFilterSubscriptionNotFound) Error() string {
+	return fmt.Sprintf("Saved filter subscription does not exist [FilterID: %d, UserID: %d]", err.FilterID, err.UserID)
+}
+
+// ErrCodeSavedFilterSubscriptionNotFound holds the unique world-error code of this error
+const ErrCodeSavedFilterSubscriptionNotFound = 11003
+
+// HTTPError holds the http error description
+func (err ErrSavedFilterSubscriptionNotFound) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusNotFound,
+		Code:     ErrCodeSavedFilterSubscriptionNotFound,
+		Message:  "You are not subscribed to this saved filter.",
+	}
+}
+
 // =============
 // Subscriptions
 // =============

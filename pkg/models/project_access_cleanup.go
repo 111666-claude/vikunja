@@ -134,7 +134,15 @@ func deleteUserDataInProjects(s *xorm.Session, userID int64, projectIDs []int64)
 	_, err = s.In("project_id", projectIDs).
 		And("created_by_id = ?", userID).
 		Delete(&Webhook{})
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Close filter-hit membership edges for tasks in the lost projects. The
+	// filter subscriptions themselves are kept: a subscription is user intent
+	// and resumes once access is restored. Resetting the edge makes the
+	// revocation effective immediately and re-arms the re-entry notification.
+	return ResetFilterHitStatesForLostProjects(s, userID, projectIDs)
 }
 
 func teamProjectIDs(s *xorm.Session, teamIDs ...int64) (projectIDs []int64, err error) {
